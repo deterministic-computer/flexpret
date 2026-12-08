@@ -14,6 +14,7 @@ import Core.Causes
 import Core.FlexpretConstants._
 import Core.LoadStore
 import Core.CSRs
+import flexpret.core.instruction_fetch.InstructionFetch
 
 class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: FlexpretConfiguration) extends Module {
   val io = IO(new Bundle {
@@ -44,13 +45,6 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
 
   // ************************************************************
   // Pipeline Registers and Cross-Stage Signals
-
-  // instruction fetch stage
-  val if_reg_tid = Reg(UInt())
-  val if_reg_pc = if (conf.threads > 1) Reg(UInt()) else Wire(UInt()) // PC
-  val if_reg_pcs = RegInit(VecInit(Seq.fill(conf.threads)(ADDR_PC_INIT))) // PC for each thread
-
-  val if_pc_plus4 = Wire(UInt())
 
   // decode stage
   val dec_reg_tid = Reg(UInt())
@@ -98,109 +92,47 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   val wb_rd_data = Wire(UInt())
 
   // ************************************************************
-  // Next PCs Generation
+  // Instruction Fetch
 
-  // For each thread, determine next input to its PC register.
-  val next_pcs = Wire(Vec(conf.threads, UInt()))
-  for (tid <- 0 until conf.threads) {
-    next_pcs(tid) := if_reg_pcs(tid)
-  } // default value
-  when(io.control.next_pc_sel(if_reg_tid) === NPC_PLUS4) {
-    next_pcs(if_reg_tid) := if_pc_plus4
-  }
-  if (!conf.regBrJmp) {
-    when(io.control.next_pc_sel(exe_reg_tid) === NPC_BRJMP) {
-      next_pcs(exe_reg_tid) := exe_address
-    }
-  } else {
-    when(io.control.next_pc_sel(mem_reg_tid) === NPC_BRJMP) {
-      next_pcs(mem_reg_tid) := mem_reg_address
-    }
-  }
-  // higher priority than BRJMP
-  if (conf.exceptions) {
-    if (!conf.regEvec) {
-      when(io.control.next_pc_sel(exe_reg_tid) === NPC_CSR) {
-        when(io.control.next_pc_sel_csr_addr === CSRs.evec.U) {
-          next_pcs(exe_reg_tid) := exe_evec
-        }
-      }
-    } else {
-      when(io.control.next_pc_sel(mem_reg_tid) === NPC_CSR) {
-        when(io.control.next_pc_sel_csr_addr === CSRs.evec.U) {
-          next_pcs(mem_reg_tid) := mem_evec
-        }
-      }
-    }
-  }
-
-  when(io.control.next_pc_sel(exe_reg_tid) === NPC_CSR) {
-    when(io.control.next_pc_sel_csr_addr === CSRs.mepc.U) {
-      next_pcs(exe_reg_tid) := exe_mepc
-    }
-  }
-
-  // Provide next PC address (PC of scheduled thread) to instruction memory.
-  // Note: For all SRAMs, input provided at end of clock cycle so data
-  // will become available in the next clock cycle.
-  val next_tid = io.control.next_tid
-  val next_pc = next_pcs(next_tid)
-  // TODO: best way to handle 4t-rr w/ reg*?
-  //val next_pc = if(conf.bypassing) next_pcs(next_tid) else if_reg_pcs(next_tid)
-  io.imem.r.addr := next_pc(31, 2)
-  io.imem.r.enable := (if (conf.iMemForceEn) true.B else io.control.next_valid)
-
-  // Provide inputs to fetch stage registers. 'if_reg_pc' is redundant, but
-  // prevents needing to demux all the PCs a 2nd time in the fetch stage.
-  if_reg_tid := next_tid
-  if_reg_pc := (if (conf.threads > 1) next_pc else if_reg_pcs(0))
-  if_reg_pcs := next_pcs
-
-  // ************************************************************
-  // Instruction Fetch Stage
-
-  // Compute PC+4 of fetched thread.
-  if_pc_plus4 := if_reg_pc + 4.U
-
-  // Instruction is returned by instruction memory.
-  val if_inst = io.imem.r.data_out
-
-  // Provide rs1 and rs2 address to register file (bit location is constant so
-  // it can be done before instruction is decoded).
   val regfile = Module(RegisterFile(readPorts = 2, writePorts = 1))
-  regfile.io.read(0).thread := if_reg_tid
-  if (debug) io.debugIO.get.rs1_thread := regfile.io.read(0).thread
-  regfile.io.read(0).addr := if_inst(19, 15)
-  if (debug) io.debugIO.get.rs1_addr := regfile.io.read(0).addr
-  regfile.io.read(1).thread := if_reg_tid
-  if (debug) io.debugIO.get.rs2_thread := regfile.io.read(1).thread
-  regfile.io.read(1).addr := if_inst(24, 20)
-  if (debug) io.debugIO.get.rs2_addr := regfile.io.read(1).addr
+  val if_stage = Module(new InstructionFetch())
 
-  // Provide data to control.
-  io.control.if_tid := if_reg_tid
+  // Control → IF
+  if_stage.io.next_pc_select := io.control.next_pc_sel
+  if_stage.io.next_pc_sel_csr_addr := io.control.next_pc_sel_csr_addr
+  if_stage.io.next_tid := io.control.next_tid
+  if_stage.io.next_valid := io.control.next_valid
 
-  // Exception checks
-  if (conf.causes.contains(Causes.misaligned_fetch)) {
-    // Lower 2 bits should be 0
-    io.control.if_exc_misaligned := if_reg_pc(1, 0) =/= 0.U
-  } else {
-    io.control.if_exc_misaligned := false.B
-  }
-  if (conf.causes.contains(Causes.fault_fetch)) {
-    // PC should be in memory space of I-SPM
-    //spike: rm
-    io.control.if_exc_fault := if_reg_pc(31, conf.iMemAddrBits + 2) =/= Cat(ADDR_ISPM_VAL, 0.U((30 - ADDR_ISPM_BITS - conf.iMemAddrBits).W))
-  } else {
-    io.control.if_exc_fault := false.B
-  }
+  // I-Mem ↔ IF
+  io.imem.r.addr := if_stage.io.imem_r_addr
+  io.imem.r.enable := if_stage.io.imem_r_enable
+  if_stage.io.imem_r_data_out := io.imem.r.data_out
 
-  // Provide inputs to decode stage registers.
-  dec_reg_tid := if_reg_tid
-  dec_reg_pc := if_reg_pc
-  dec_reg_pc4 := if_pc_plus4
-  dec_reg_inst := if_inst
+  // Forward signals (EXE/MEM → IF)
+  if_stage.io.npc_brjmp_target := (if (conf.regBrJmp) mem_reg_address else exe_address)
+  if_stage.io.npc_evec_target  := (if (conf.regEvec) mem_evec else exe_evec)
+  if_stage.io.npc_mepc_target  := exe_mepc
 
+  // IF → Register File
+  regfile.io.read(0).thread := if_stage.io.regfile_rd(0).thread
+  regfile.io.read(0).addr   := if_stage.io.regfile_rd(0).addr
+  regfile.io.read(1).thread := if_stage.io.regfile_rd(1).thread
+  regfile.io.read(1).addr   := if_stage.io.regfile_rd(1).addr
+  if (debug) io.debugIO.get.rs1_thread := if_stage.io.regfile_rd(0).thread
+  if (debug) io.debugIO.get.rs1_addr   := if_stage.io.regfile_rd(0).addr
+  if (debug) io.debugIO.get.rs2_thread := if_stage.io.regfile_rd(1).thread
+  if (debug) io.debugIO.get.rs2_addr   := if_stage.io.regfile_rd(1).addr
+
+  // IF → Control
+  io.control.if_tid := if_stage.io.if_tid
+  io.control.if_exc_misaligned := if_stage.io.if_exc_misaligned
+  io.control.if_exc_fault := if_stage.io.if_exc_fault
+
+  // IF → DECODE (pipeline register)
+  dec_reg_tid := if_stage.io.out.tid
+  dec_reg_pc  := if_stage.io.out.pc
+  dec_reg_pc4 := if_stage.io.out.pc4
+  dec_reg_inst := if_stage.io.out.inst
 
   // ************************************************************
   // Decode Stage
@@ -365,7 +297,7 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   io.control.exe_expire_ee := csr.io.expire_ee
   io.control.timer_expire_du_wu := csr.io.timer_expire_du_wu
 
-  csr.io.if_tid := if_reg_tid
+  csr.io.if_tid := if_stage.io.if_tid
   csr.io.dec_tid := dec_reg_tid
 
   // privileged

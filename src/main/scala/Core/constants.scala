@@ -109,6 +109,10 @@ object FlexpretConstants
   val NPC_BRJMP = 2.U(2.W)
   val NPC_CSR   = 3.U(2.W)
 
+  object NPCSel extends ChiselEnum {
+    val value = VecInit(NPC_PCREG, NPC_PLUS4, NPC_BRJMP, NPC_CSR)
+  }
+
   // rs1 source select
   val RS1_WI = 2
   val RS1_DEC = 0.U(2.W)

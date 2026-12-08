@@ -57,5 +57,6 @@
             echo "  sbt:                  $(sbt --version 2>&1 | tail -1)"
           '';
         };
+        packages.default = pkgs.callPackage ./vivado.nix {};
       });
 }
