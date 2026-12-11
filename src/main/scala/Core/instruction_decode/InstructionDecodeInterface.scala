@@ -38,7 +38,7 @@ class IDStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
   }
 
   // Output towards Exec Stage – grouped into a sub‑bundle
-  val out = new Bundle {
+    val out = new Bundle {
     // Sub‑bundle containing all signals that flow to the Execute stage
     class ExOutBundle extends Bundle {
       val exe_reg_pc      = Output(UInt(32.W))
@@ -50,6 +50,8 @@ class IDStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
       val dec_csr_data    = Output(UInt(32.W))
       val dec_rs1_data    = Output(UInt(32.W))
       val dec_rs2_data    = Output(UInt(32.W))
+      val dec_inst        = Output(UInt(32.W))
+      val dec_tid         = Output(UInt(conf.threadBits.W))
     }
     val ex = new ExOutBundle
   }

@@ -292,7 +292,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
     next_valid := scheduler.io.valid
   } else {
     next_tid := RegNext(scheduler.io.thread)
-    next_valid := RegNext(scheduler.io.valid, init = false.B)
+    next_valid := RegNext(scheduler.io.valid, init = true.B)
   }
 
   // Keep track of address and decision to write to rd, used for forwarding
@@ -530,7 +530,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val exe_reg_exc = RegNext(dec_reg_exc || dec_exc)
   val exe_reg_cause = RegNext(Mux(dec_reg_exc, dec_reg_cause, dec_cause))
 
-  // Execute stage exceptions
+  // Execute.scala stage exceptions
   // Caused by known instruction in execute stage, let logic that threw
   // exception also prevent commit
   val (exe_inst_exc, exe_inst_cause) = check_exceptions(List(

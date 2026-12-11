@@ -76,6 +76,8 @@ class InstructionDecode(implicit conf: FlexpretConfiguration) extends Module {
   // Forward PC -> EXE
   io.out.ex.exe_reg_pc := dec_reg_pc
   io.out.ex.exe_reg_pc4 := dec_reg_pc4
+  io.out.ex.dec_inst := dec_reg_inst
+  io.out.ex.dec_tid := dec_reg_tid
 
   // TID, INST -> Control
   io.control_out.dec_tid := dec_reg_tid

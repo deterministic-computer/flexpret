@@ -15,6 +15,7 @@ import Core.LoadStore
 import Core.CSRs
 import flexpret.core.instruction_decode.{InstructionDecode}
 import flexpret.core.instruction_fetch.InstructionFetch
+import flexpret.core.execute.{ExecuteStage, ExecuteStageIO}
 
 class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: FlexpretConfiguration) extends Module {
   val io = IO(new Bundle {
@@ -30,15 +31,15 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
     // Debugging-only inputs.
     val debugIO = if (!debug) None else Some(new Bundle {
       // Mock register file I/Os for rs1.
-      val rs1_thread = Output(UInt())
-      val rs1_addr = Output(UInt())
+      val rs1_thread = Output(UInt(conf.threadBits.W))
+      val rs1_addr = Output(UInt(REG_ADDR_BITS.W))
       val rs1_value = Input(UInt(32.W))
       // Mock register file I/Os for rs2.
-      val rs2_thread = Output(UInt())
-      val rs2_addr = Output(UInt())
+      val rs2_thread = Output(UInt(conf.threadBits.W))
+      val rs2_addr = Output(UInt(REG_ADDR_BITS.W))
       val rs2_value = Input(UInt(32.W))
       // Other pipeline signals.
-      val exe_alu_result = Output(UInt())
+      val exe_alu_result = Output(UInt(32.W))
 
     })
   })
@@ -46,27 +47,6 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   // ************************************************************
   // Pipeline Registers and Cross-Stage Signals
 
-  // execute stage
-  val exe_reg_inst = Reg(UInt())
-  val exe_reg_tid = Reg(UInt())
-  val exe_reg_rd_addr = Reg(UInt())
-  val exe_reg_op1 = Reg(UInt()) // either rs1, PC, or 0
-  val exe_reg_op2 = Reg(UInt()) // either rs2, immediate, 0, or 4
-  val exe_reg_rs1_data = Reg(Bits()) // branch check
-  val exe_reg_rs2_data = Reg(Bits()) // branch check, store data
-  val exe_reg_pc = Reg(UInt()) // exception address
-  val exe_reg_pc4 = Reg(UInt()) // rd for JAL*
-  val exe_reg_csr_addr = Reg(UInt())
-  val exe_reg_csr_data = Reg(UInt())
-
-  val exe_alu_result = Wire(UInt(32.W))
-  io.debugIO.map { b => b.exe_alu_result := exe_alu_result }
-  val exe_address = Wire(UInt())
-  val exe_rd_data = Wire(UInt())
-  val exe_evec = Wire(UInt()) // trap handler address
-  
-  // return of trap address for the three differnet priviledge modes
-  val exe_mepc  = Wire(UInt())
 
   // memory stage
   val mem_reg_tid = Reg(UInt())
@@ -91,6 +71,11 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   val regfile = Module(RegisterFile(readPorts = 2, writePorts = 1))
   val if_stage = Module(new InstructionFetch())
 
+  // Execute stage module
+  val execute = Module(new ExecuteStage(confHash))
+  // Provide IF thread ID to Execute stage for CSR timing logic
+  execute.io.if_tid := if_stage.io.if_tid
+
   // Control -> IF
   if_stage.io.next_pc_select := io.control.next_pc_sel
   if_stage.io.next_pc_sel_csr_addr := io.control.next_pc_sel_csr_addr
@@ -103,9 +88,9 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   if_stage.io.imem_r_data_out := io.imem.r.data_out
 
   // Forward signals (EXE/MEM -> IF)
-  if_stage.io.npc_brjmp_target := (if (conf.regBrJmp) mem_reg_address else exe_address)
-  if_stage.io.npc_evec_target  := (if (conf.regEvec) mem_evec else exe_evec)
-  if_stage.io.npc_mepc_target  := exe_mepc
+  if_stage.io.npc_brjmp_target := (if (conf.regBrJmp) mem_reg_address else execute.io.ctrl_out.exe_address)
+  if_stage.io.npc_evec_target  := (if (conf.regEvec) mem_evec else execute.io.ctrl_out.exe_evec)
+  if_stage.io.npc_mepc_target  := execute.io.ctrl_out.exe_mepc
 
   // IF -> Register File
   regfile.io.read(0).thread := if_stage.io.regfile_rd(0).thread
@@ -136,7 +121,7 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   instruction_decode.io.in := if_stage.io.out.fetch
 
   // EXE -> ID
-  instruction_decode.io.exe_in.exe_rd_data := exe_rd_data
+  instruction_decode.io.exe_in.exe_rd_data := execute.io.out.mem.mem_reg_rd_data
   instruction_decode.io.exe_in.mem_rd_data := mem_rd_data
   instruction_decode.io.exe_in.wb_rd_data := wb_rd_data
 
@@ -151,162 +136,75 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   io.control.dec_tid := instruction_decode.io.control_out.dec_tid
   io.control.dec_inst := instruction_decode.io.control_out.dec_inst
 
-  // Provide inputs to execute stage registers. (ID -> EXE)
-  exe_reg_pc := instruction_decode.io.out.ex.exe_reg_pc
-  exe_reg_pc4 := instruction_decode.io.out.ex.exe_reg_pc4
-  exe_reg_tid := instruction_decode.io.control_out.dec_tid
-  exe_reg_inst := instruction_decode.io.control_out.dec_inst //TODO: I think only needed for debugging
+  // Connect Execute stage inputs and control signals
+  execute.io.in.ex := instruction_decode.io.out.ex
+  // Control signals
+  execute.io.ctrl_in.exe_alu_type := io.control.exe_alu_type
+  execute.io.ctrl_in.exe_br_type := io.control.exe_br_type
+  execute.io.ctrl_in.exe_csr_type := io.control.exe_csr_type
+  execute.io.ctrl_in.exe_mul_type := io.control.exe_mul_type
+  execute.io.ctrl_in.exe_rd_data_sel := io.control.exe_rd_data_sel
+  execute.io.ctrl_in.exe_mem_type := io.control.exe_mem_type
+  execute.io.ctrl_in.exe_load := io.control.exe_load
+  execute.io.ctrl_in.exe_store := io.control.exe_store
+  execute.io.ctrl_in.exe_csr_write := io.control.exe_csr_write
+  execute.io.ctrl_in.exe_exception := io.control.exe_exception
+  execute.io.ctrl_in.exe_cause := io.control.exe_cause
+  execute.io.ctrl_in.exe_kill := io.control.exe_kill
+  execute.io.ctrl_in.exe_sleep_du := io.control.exe_sleep_du
+  execute.io.ctrl_in.exe_sleep_wu := io.control.exe_sleep_wu
+  execute.io.ctrl_in.exe_ie := io.control.exe_ie
+  execute.io.ctrl_in.exe_ee := io.control.exe_ee
+  execute.io.ctrl_in.exe_mret := io.control.exe_mret
+  execute.io.ctrl_in.exe_cycle := io.control.exe_cycle
+  execute.io.ctrl_in.exe_instret := io.control.exe_instret
+  execute.io.ctrl_in.exe_valid := io.control.exe_valid
+  execute.io.ctrl_in.timer_expire_du_wu := io.control.timer_expire_du_wu
 
-  exe_reg_rd_addr := instruction_decode.io.out.ex.exe_reg_rd_addr;
-  exe_reg_op1 := instruction_decode.io.out.ex.dec_op1
-  exe_reg_op2 := instruction_decode.io.out.ex.dec_op2
-  exe_reg_rs1_data := instruction_decode.io.out.ex.dec_rs1_data
-  exe_reg_rs2_data := instruction_decode.io.out.ex.dec_rs2_data
-  exe_reg_csr_addr :=  instruction_decode.io.out.ex.dec_csr_addr;
-  exe_reg_csr_data := instruction_decode.io.out.ex.dec_csr_data
-
-
-  // ************************************************************
-  // Execute Stage
-
-  // ALU
-  val alu = Module(new ALU)
-  alu.io.op1 := exe_reg_op1
-  alu.io.op2 := exe_reg_op2
-  alu.io.shift := exe_reg_op2(4, 0)
-  alu.io.func := io.control.exe_alu_type
-  exe_alu_result := alu.io.result
-  // ALU is used to calculate address for L*, S*, J*, B*
-  exe_address := exe_alu_result
-
-  // Check branch condition.
-  val exe_br_cond = Wire(Bool())
-  val exe_lt = exe_reg_rs1_data.asSInt < exe_reg_rs2_data.asSInt
-  val exe_ltu = exe_reg_rs1_data < exe_reg_rs2_data
-  val exe_eq = exe_reg_rs1_data === exe_reg_rs2_data
-  val def_exe_br_cond = false.B
-  exe_br_cond := MuxLookup(io.control.exe_br_type, def_exe_br_cond)(Seq(
-    BR_EQ -> exe_eq,
-    BR_LT -> exe_lt,
-    BR_LTU -> exe_ltu,
-    BR_NE -> !exe_eq,
-    BR_GE -> !exe_lt,
-    BR_GEU -> !exe_ltu
-  ))
-
-  // Multiplier
-  val mem_mul_result = WireInit(mem_reg_rd_data)
-  if (conf.mul) {
-    val mult = Module(new Multiplier())
-    mult.io.op1 := exe_reg_op1
-    mult.io.op2 := exe_reg_op2
-    mult.io.func := io.control.exe_mul_type
-    mem_mul_result := mult.io.result
-  }
-
-  // Load and Store Unit
-  // Request in execute stage, response in memory stage.
-  val loadstore = Module(new LoadStore())
-  // memories and bus
-  loadstore.io.dmem <> io.dmem
-  loadstore.io.imem.r <> DontCare // loadstore only uses write port
-  loadstore.io.imem.rw <> io.imem.rw
-  loadstore.io.bus <> io.bus
-  // datapath inputs
-  loadstore.io.addr := exe_address
-  loadstore.io.thread := exe_reg_tid
-  loadstore.io.load := io.control.exe_load
-  loadstore.io.store := io.control.exe_store
-  loadstore.io.mem_type := io.control.exe_mem_type
-  loadstore.io.data_in := exe_reg_rs2_data
-  // control inputs
-  loadstore.io.kill := io.control.exe_kill
-
-  // Debug signals
-  io.imem_store := loadstore.io.imem_store
-
-  // Control and Status Register (CSR) Unit
-  val csr = Module(new CSR(confHash, conf))
-  val exe_csr_data = if (conf.dedicatedCsrData) exe_reg_csr_data else exe_alu_result
-  // CSR modification
-  csr.io.rw.addr := exe_reg_csr_addr
-  csr.io.rw.thread := exe_reg_tid
-  csr.io.rw.csr_type := io.control.exe_csr_type
-  csr.io.rw.write := io.control.exe_csr_write
-  csr.io.rw.data_in := exe_csr_data
-  csr.io.rw.valid := io.control.exe_valid
-
-  // exception handling
-  csr.io.kill := io.control.exe_kill
-  csr.io.exception := io.control.exe_exception
-  csr.io.epc := exe_reg_pc
-  csr.io.cause := io.control.exe_cause
-
-  // timing instructions
-  csr.io.sleep_du := io.control.exe_sleep_du
-  csr.io.sleep_wu := io.control.exe_sleep_wu
-
-  csr.io.ie := io.control.exe_ie
-  csr.io.ee := io.control.exe_ee
-  io.control.exe_expire_du := csr.io.expire_du
-  io.control.exe_expire_wu := csr.io.expire_wu
-  io.control.exe_expire_ie := csr.io.expire_ie
-  io.control.exe_expire_ee := csr.io.expire_ee
-  io.control.timer_expire_du_wu := csr.io.timer_expire_du_wu
-
-  csr.io.if_tid := if_stage.io.if_tid
-  csr.io.dec_tid := instruction_decode.io.control_out.dec_tid
-
-  // privileged
-  csr.io.mret := io.control.exe_mret
-
-  // external interrupt (per thread)
-  csr.io.int_exts := io.int_exts
-
-  // stats (not designed for performance)
-  csr.io.cycle := io.control.exe_cycle
-  csr.io.instret := io.control.exe_instret
-
-  // trap handling address, depends on conf.regEvec
-  exe_evec := csr.io.evecs(exe_reg_tid)
-  exe_mepc  := csr.io.mepcs(exe_reg_tid)
-
-  // memory protection
-  loadstore.io.dmem_protection := csr.io.dmem_protection
-  loadstore.io.imem_protection := csr.io.imem_protection
-
-
-  // Only keep needed result for rd.
-  exe_rd_data := Mux(io.control.exe_rd_data_sel === EXE_RD_CSR, csr.io.rw.data_out,
-    Mux(io.control.exe_rd_data_sel === EXE_RD_PC4, exe_reg_pc4,
-      exe_alu_result)) // default: EXE_RD_ALU
-
+  // Connect memory and bus interfaces
+  execute.io.dmem <> io.dmem
+  execute.io.imem.rw <> io.imem.rw
+  execute.io.imem.r.data_out := 0.U
+  execute.io.bus <> io.bus
+  execute.io.int_exts := io.int_exts
+  // CSR read data not used directly
+  execute.io.csr_rdata := 0.U
+  io.imem_store := execute.io.out.mem.imem_store
+    if (debug) io.debugIO.get.exe_alu_result := execute.io.debug_alu_result
   // Provide data to control.
-  io.control.exe_br_cond := exe_br_cond
-  io.control.exe_tid := exe_reg_tid
-  io.control.exe_rd_addr := exe_reg_rd_addr
 
-  // exceptions from execute stage to control
-  io.control.exe_int_ext := csr.io.int_ext
-  io.control.exe_exc_priv_inst := csr.io.priv_fault
-  io.control.exe_exc_load_misaligned := loadstore.io.load_misaligned
-  io.control.exe_exc_load_fault := loadstore.io.load_fault
-  io.control.exe_exc_store_misaligned := loadstore.io.store_misaligned
-  io.control.exe_exc_store_fault := loadstore.io.store_fault
 
-  // Provide inputs to memory stage registers.
-  mem_reg_tid := exe_reg_tid
-  mem_reg_rd_addr := exe_reg_rd_addr
-  mem_reg_rd_data := exe_rd_data
-  mem_reg_address := exe_address
+  // Connect control signals from Execute stage
+  io.control.exe_br_cond := execute.io.ctrl_out.exe_br_cond
+  io.control.exe_tid := execute.io.ctrl_out.exe_tid
+  io.control.exe_rd_addr := execute.io.ctrl_out.exe_rd_addr
+   io.control.exe_expire_du := execute.io.ctrl_out.exe_expire_du
+   io.control.exe_expire_wu := execute.io.ctrl_out.exe_expire_wu
+   io.control.exe_expire_ie := execute.io.ctrl_out.exe_expire_ie
+   io.control.exe_expire_ee := execute.io.ctrl_out.exe_expire_ee
+   io.control.timer_expire_du_wu := execute.io.ctrl_out.timer_expire_du_wu
+
+  // Exceptions from execute stage to control
+  io.control.exe_int_ext := execute.io.ctrl_out.exe_int_ext
+  io.control.exe_exc_priv_inst := execute.io.ctrl_out.exe_exc_priv_inst
+  io.control.exe_exc_load_misaligned := execute.io.ctrl_out.exe_exc_load_misaligned
+  io.control.exe_exc_load_fault := execute.io.ctrl_out.exe_exc_load_fault
+  io.control.exe_exc_store_misaligned := execute.io.ctrl_out.exe_exc_store_misaligned
+  io.control.exe_exc_store_fault := execute.io.ctrl_out.exe_exc_store_fault
+
+  // Provide inputs to memory stage registers from Execute outputs
+  mem_reg_tid := execute.io.out.mem.mem_reg_tid
+  mem_reg_rd_addr := execute.io.out.mem.mem_reg_rd_addr
+  mem_reg_rd_data := execute.io.out.mem.mem_reg_rd_data
+  mem_reg_address := execute.io.out.mem.mem_reg_address
 
   // ************************************************************
   // Memory Stage
 
   // Data to store back to rd can come from execute stage or data memory.
   mem_rd_data :=
-    Mux(io.control.mem_rd_data_sel === MEM_RD_MEM, loadstore.io.data_out,
-      Mux(io.control.mem_rd_data_sel === MEM_RD_MUL, mem_mul_result, //mul
+    Mux(io.control.mem_rd_data_sel === MEM_RD_MEM, execute.io.out.mem.load_data,
+      Mux(io.control.mem_rd_data_sel === MEM_RD_MUL, execute.io.out.mem.mem_mul_result,
         // MEM_RD_REG
         mem_reg_rd_data)
     ) //mul
@@ -321,19 +219,19 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   io.control.mem_rd_addr := mem_reg_rd_addr
 
   // thread scheduling
-  io.control.csr_slots := csr.io.slots
-  io.control.csr_tmodes := csr.io.tmodes
+  io.control.csr_slots := execute.io.csr_out.slots
+  io.control.csr_tmodes := execute.io.csr_out.tmodes
 
   // I/O
   for (tid <- 0 until conf.threads) {
-    io.host.to_host(tid) := csr.io.host.to_host(tid)
+    io.host.to_host(tid) := execute.io.csr_out.host.to_host(tid)
   }
-  io.gpio <> csr.io.gpio
+  io.gpio <> execute.io.csr_out.gpio
 
 
   // trap handling address, depends on conf.regEvec
-  mem_evec := csr.io.evecs(mem_reg_tid)
-  mem_mepc := csr.io.mepcs(mem_reg_tid)
+  mem_evec := execute.io.csr_out.evecs(mem_reg_tid)
+  mem_mepc := execute.io.csr_out.mepcs(mem_reg_tid)
 
   wb_reg_tid := mem_reg_tid
   wb_reg_rd_addr := mem_reg_rd_addr
