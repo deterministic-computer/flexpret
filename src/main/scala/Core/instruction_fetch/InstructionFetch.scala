@@ -25,13 +25,13 @@ class InstructionFetch(implicit conf: FlexpretConfiguration) extends Module {
   } // default: hold
 
   // If the signal per thread is simple increment
-  when(io.next_pc_select(if_reg_tid) === NPC_PLUS4) {
+  when(io.ctrl_in.next_pc_sel(if_reg_tid) === NPC_PLUS4) {
     next_pcs(if_reg_tid) := if_pc_plus4
   }
 
   // If the signal per Thread is a brand / jump
   for (tid <- 0 until conf.threads) {
-    when(io.next_pc_select(tid) === NPC_BRJMP) {
+    when(io.ctrl_in.next_pc_sel(tid) === NPC_BRJMP) {
       next_pcs(tid) := io.npc_brjmp_target
     }
   }
@@ -39,8 +39,8 @@ class InstructionFetch(implicit conf: FlexpretConfiguration) extends Module {
   // higher priority than BRJMP
   if (conf.exceptions) {
     for (tid <- 0 until conf.threads) {
-      when(io.next_pc_select(tid) === NPC_CSR) {
-        when(io.next_pc_sel_csr_addr === CSRs.evec.U) {
+      when(io.ctrl_in.next_pc_sel(tid) === NPC_CSR) {
+        when(io.ctrl_in.next_pc_sel_csr_addr === CSRs.evec.U) {
           next_pcs(tid) := io.npc_evec_target
         }
       }
@@ -49,20 +49,20 @@ class InstructionFetch(implicit conf: FlexpretConfiguration) extends Module {
 
   // When the signal per thread comes from a CSR access
   for (tid <- 0 until conf.threads) {
-    when(io.next_pc_select(tid) === NPC_CSR) {
-      when(io.next_pc_sel_csr_addr === CSRs.mepc.U) {
+    when(io.ctrl_in.next_pc_sel(tid) === NPC_CSR) {
+      when(io.ctrl_in.next_pc_sel_csr_addr === CSRs.mepc.U) {
         next_pcs(tid) := io.npc_mepc_target
       }
     }
   }
 
   // Provide next PC address (PC of scheduled thread) to instruction memory.
-  val next_pc = next_pcs(io.next_tid)
+  val next_pc = next_pcs(io.ctrl_in.next_tid)
   io.imem_r_addr := next_pc(31, 2)
-  io.imem_r_enable := (if (conf.iMemForceEn) true.B else io.next_valid)
+  io.imem_r_enable := (if (conf.iMemForceEn) true.B else io.ctrl_in.next_valid)
 
   // Update fetch stage registers.
-  if_reg_tid := io.next_tid
+  if_reg_tid := io.ctrl_in.next_tid
   if_reg_pc := (if (conf.threads > 1) next_pc else if_reg_pcs(0))
   if_reg_pcs := next_pcs
 
@@ -76,19 +76,19 @@ class InstructionFetch(implicit conf: FlexpretConfiguration) extends Module {
   io.regfile_rd(1).addr   := if_inst(24, 20)
 
   // Provide data to control.
-  io.if_tid := if_reg_tid
+  io.if_out.if_tid := if_reg_tid
 
   // Exception checks.
   if (conf.causes.contains(Causes.misaligned_fetch)) {
-    io.if_exc_misaligned := if_reg_pc(1, 0) =/= 0.U
+    io.if_out.if_exc_misaligned := if_reg_pc(1, 0) =/= 0.U
   } else {
-    io.if_exc_misaligned := false.B
+    io.if_out.if_exc_misaligned := false.B
   }
   if (conf.causes.contains(Causes.fault_fetch)) {
-    io.if_exc_fault := if_reg_pc(31, conf.iMemAddrBits + 2) =/=
+    io.if_out.if_exc_fault := if_reg_pc(31, conf.iMemAddrBits + 2) =/=
       Cat(ADDR_ISPM_VAL, 0.U((30 - ADDR_ISPM_BITS - conf.iMemAddrBits).W))
   } else {
-    io.if_exc_fault := false.B
+    io.if_out.if_exc_fault := false.B
   }
 
   // Pipeline output to decode stage.

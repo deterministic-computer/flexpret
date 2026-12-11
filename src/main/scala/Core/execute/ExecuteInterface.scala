@@ -2,7 +2,7 @@
 package flexpret.core.execute
 
 import chisel3._
-import Core.FlexpretConstants.{IMM_WI, MEM_RD_WI, NPC_WI, OP1_WI, OP2_WI, REG_ADDR_BITS, RS1_WI, RS2_WI, CAUSE_WI, BR_WI, CSR_WI, EXE_RD_WI, MEM_WI, MUL_WI, SLOT_WI, TMODE_WI}
+import Core.FlexpretConstants.{REG_ADDR_BITS, CAUSE_WI, BR_WI, CSR_WI, EXE_RD_WI, MEM_WI, MUL_WI, SLOT_WI, TMODE_WI}
 import flexpret.core.{FlexpretConfiguration, HostIO, GPIO, ALUTypes, DataMemCoreIO, InstMemCoreIO, BusIO}
 
 /** Complete I/O for the Execute stage */
@@ -52,32 +52,18 @@ class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
     val exe_cycle       = Input(Bool())
     val exe_instret     = Input(Bool())
     val exe_valid       = Input(Bool())
-    val timer_expire_du_wu = Input(Vec(conf.threads, Bool()))
   }
   val ctrl_in = new ExecCtrlInBundle
 
-  /** CSR write interface (outputs from Execute) */
-  class CsrRwBundle extends Bundle {
-    val addr    = Output(UInt(12.W))
-    val thread  = Output(UInt(conf.threadBits.W))
-    val csr_type= Output(UInt(CSR_WI.W))
-    val write   = Output(Bool())
-    val data_in = Output(UInt(32.W))
-    val valid   = Output(Bool())
-  }
-  val csr_rw = new CsrRwBundle
-  val csr_rdata = Input(UInt(32.W))
-
   /** CSR output interface (outputs to Datapath and external I/O) */
   class CsrOutBundle extends Bundle {
-    val slots      = Output(Vec(8, UInt(SLOT_WI.W)))
-    val tmodes     = Output(Vec(conf.threads, UInt(TMODE_WI.W)))
-    val evecs      = Output(Vec(conf.threads, UInt(32.W)))
-    val mepcs      = Output(Vec(conf.threads, UInt(32.W)))
-    val int_ext    = Output(Bool())
-    val priv_fault = Output(Bool())
-    val host       = new HostIO()
-    val gpio       = new GPIO()
+    val schedule = new Bundle {
+      val slots  = Output(Vec(8, UInt(SLOT_WI.W)))
+      val tmodes = Output(Vec(conf.threads, UInt(TMODE_WI.W)))
+    }
+    val evecs = Output(Vec(conf.threads, UInt(32.W)))
+    val host  = new HostIO()
+    val gpio  = new GPIO()
   }
   val csr_out = new CsrOutBundle
 
@@ -98,7 +84,6 @@ class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
     val mem_reg_address  = Output(UInt(32.W))   // effective address for load/store
     val load_data        = Output(UInt(32.W))   // data from LoadStore (MEM_RD_MEM)
     val mem_mul_result   = Output(UInt(32.W))   // multiplication result (MEM_RD_MUL)
-    val imem_store       = Output(Bool())
   }
   val out = new Bundle {
     val mem = new MemoryOutBundle
@@ -106,25 +91,30 @@ class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
 
   /** Output bundle – signals that go back to Control */
   class ExecCtrlOutBundle extends Bundle {
-    val exe_br_cond          = Output(Bool())
-    val exe_tid              = Output(UInt(conf.threadBits.W))
-    val exe_rd_addr          = Output(UInt(REG_ADDR_BITS.W))
-    val exe_int_ext          = Output(Bool())
-    val exe_exc_priv_inst    = Output(Bool())
-    val exe_exc_load_misaligned = Output(Bool())
-    val exe_exc_load_fault      = Output(Bool())
-    val exe_exc_store_misaligned = Output(Bool())
-    val exe_exc_store_fault      = Output(Bool())
-    // expiration / sleep signals propagated back to Control
-    val exe_expire_du          = Output(Vec(conf.threads, Bool()))
-    val exe_expire_wu          = Output(Vec(conf.threads, Bool()))
-    val exe_expire_ie          = Output(Vec(conf.threads, Bool()))
-    val exe_expire_ee          = Output(Vec(conf.threads, Bool()))
-    val timer_expire_du_wu     = Output(Vec(conf.threads, Bool()))
-    // address used by IF for branch/jump forwarding
-    val exe_address            = Output(UInt(32.W))
-    val exe_evec               = Output(UInt(32.W))
-    val exe_mepc               = Output(UInt(32.W))
+    val ctrl = new Bundle {
+      val exe_br_cond          = Output(Bool())
+      val exe_tid              = Output(UInt(conf.threadBits.W))
+      val exe_rd_addr          = Output(UInt(REG_ADDR_BITS.W))
+      val exe_int_ext          = Output(Bool())
+      val exe_exc_priv_inst    = Output(Bool())
+      val exe_exc_load_misaligned = Output(Bool())
+      val exe_exc_load_fault      = Output(Bool())
+      val exe_exc_store_misaligned = Output(Bool())
+      val exe_exc_store_fault      = Output(Bool())
+      // expiration / sleep signals propagated back to Control
+      val exe_expire_du          = Output(Vec(conf.threads, Bool()))
+      val exe_expire_wu          = Output(Vec(conf.threads, Bool()))
+      val exe_expire_ie          = Output(Vec(conf.threads, Bool()))
+      val exe_expire_ee          = Output(Vec(conf.threads, Bool()))
+      val timer_expire_du_wu     = Output(Vec(conf.threads, Bool()))
+    }
+
+    val if_stage = new Bundle {
+      // address used by IF for branch/jump forwarding
+      val exe_address = Output(UInt(32.W))
+      val exe_evec    = Output(UInt(32.W))
+      val exe_mepc    = Output(UInt(32.W))
+    }
   }
   val ctrl_out = new ExecCtrlOutBundle
 }

@@ -6,14 +6,16 @@ import flexpret.core.FlexpretConfiguration
 
 class IFStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
   // === From Scheduler / Controller ===
-  // This is all the inputs for updating the different pc for the different hw threads
-  val next_pc_select        = Input(Vec(conf.threads, UInt(NPC_WI.W)))
-  // This is relevant for checking for any traps and then jumping into pre-defines OS sections
-  val next_pc_sel_csr_addr  = Input(UInt(12.W))
-  // This tells the IF, which thread to advance next (thread-id)
-  val next_tid              = Input(UInt(conf.threadBits.W))
-  // Tells if the IF stage should be enabled
-  val next_valid            = Input(Bool())
+  val ctrl_in = new Bundle {
+    // This is all the inputs for updating the different pc for the different hw threads
+    val next_pc_sel          = Input(Vec(conf.threads, UInt(NPC_WI.W)))
+    // This is relevant for checking for any traps and then jumping into pre-defines OS sections
+    val next_pc_sel_csr_addr = Input(UInt(12.W))
+    // This tells the IF, which thread to advance next (thread-id)
+    val next_tid             = Input(UInt(conf.threadBits.W))
+    // Tells if the IF stage should be enabled
+    val next_valid           = Input(Bool())
+  }
 
   // === From Instruction Memory (1-cycle read) ===
   // The PC is written to this address and the SRAM will provide the instruction at that location
@@ -23,7 +25,7 @@ class IFStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
   val imem_r_enable        = Output(Bool())
 
   // === Forward signals from later stages (branch/jump/CSR redirects) ===
-  // The next_pc_select if the source is NPC_BRJMP or NPC_CSR then we the PC comes in from a later
+  // If the next PC source is NPC_BRJMP or NPC_CSR, the PC comes from a later
   // stage through one of these inputs
   val npc_brjmp_target     = Input(UInt(32.W))  // from EXE or MEM (cfg-dependent)
   val npc_evec_target      = Input(UInt(32.W))  // from EXE or MEM (cfg-dependent)
@@ -38,9 +40,11 @@ class IFStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
   })
 
   // === To Control (status/exceptions) ===
-  val if_tid             = Output(UInt(conf.threadBits.W))
-  val if_exc_misaligned  = Output(Bool())
-  val if_exc_fault       = Output(Bool())
+  val if_out = new Bundle {
+    val if_tid            = Output(UInt(conf.threadBits.W))
+    val if_exc_misaligned = Output(Bool())
+    val if_exc_fault      = Output(Bool())
+  }
   
   // === Pipeline output → DECODE stage — grouped in a sub‑bundle
   val out = new Bundle {

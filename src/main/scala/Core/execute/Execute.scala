@@ -1,6 +1,6 @@
 package flexpret.core.execute
 
-import Core.FlexpretConstants.{BR_EQ, BR_GE, BR_GEU, BR_LT, BR_LTU, BR_NE, EXE_RD_CSR, EXE_RD_PC4, CSR_WI}
+import Core.FlexpretConstants.{BR_EQ, BR_GE, BR_GEU, BR_LT, BR_LTU, BR_NE, EXE_RD_CSR, EXE_RD_PC4}
 
 import Core.LoadStore
 import chisel3.util.MuxLookup
@@ -90,12 +90,6 @@ class ExecuteStage(confHash: UInt)(implicit conf: FlexpretConfiguration) extends
   // Debug signals
   io.imem_store := loadstore.io.imem_store
    // Default assignments for unused output ports
-   io.csr_rw.addr := 0.U(12.W)
-   io.csr_rw.thread := 0.U(conf.threadBits.W)
-   io.csr_rw.csr_type := 0.U(CSR_WI.W)
-   io.csr_rw.write := false.B
-   io.csr_rw.data_in := 0.U(32.W)
-   io.csr_rw.valid := false.B
    io.imem.r.addr := 0.U(conf.iMemAddrBits.W)
    io.imem.r.enable := false.B
 
@@ -124,11 +118,11 @@ class ExecuteStage(confHash: UInt)(implicit conf: FlexpretConfiguration) extends
 
   csr.io.ie := io.ctrl_in.exe_ie
   csr.io.ee := io.ctrl_in.exe_ee
-  io.ctrl_out.exe_expire_du := csr.io.expire_du
-  io.ctrl_out.exe_expire_wu := csr.io.expire_wu
-  io.ctrl_out.exe_expire_ie := csr.io.expire_ie
-  io.ctrl_out.exe_expire_ee := csr.io.expire_ee
-  io.ctrl_out.timer_expire_du_wu := csr.io.timer_expire_du_wu
+  io.ctrl_out.ctrl.exe_expire_du := csr.io.expire_du
+  io.ctrl_out.ctrl.exe_expire_wu := csr.io.expire_wu
+  io.ctrl_out.ctrl.exe_expire_ie := csr.io.expire_ie
+  io.ctrl_out.ctrl.exe_expire_ee := csr.io.expire_ee
+  io.ctrl_out.ctrl.timer_expire_du_wu := csr.io.timer_expire_du_wu
 
 
 
@@ -160,18 +154,18 @@ class ExecuteStage(confHash: UInt)(implicit conf: FlexpretConfiguration) extends
   // ------------------------------------------------------------
   // Output assignments to Connect with Datapath
   // Control signals back to Control
-  io.ctrl_out.exe_br_cond := exe_br_cond
-  io.ctrl_out.exe_tid := exe_reg_tid
-  io.ctrl_out.exe_rd_addr := exe_reg_rd_addr
-  io.ctrl_out.exe_int_ext := csr.io.int_ext
-  io.ctrl_out.exe_exc_priv_inst := csr.io.priv_fault
-  io.ctrl_out.exe_exc_load_misaligned := loadstore.io.load_misaligned
-  io.ctrl_out.exe_exc_load_fault := loadstore.io.load_fault
-  io.ctrl_out.exe_exc_store_misaligned := loadstore.io.store_misaligned
-  io.ctrl_out.exe_exc_store_fault := loadstore.io.store_fault
-  io.ctrl_out.exe_address := exe_address
-  io.ctrl_out.exe_evec := exe_evec
-  io.ctrl_out.exe_mepc := exe_mepc
+  io.ctrl_out.ctrl.exe_br_cond := exe_br_cond
+  io.ctrl_out.ctrl.exe_tid := exe_reg_tid
+  io.ctrl_out.ctrl.exe_rd_addr := exe_reg_rd_addr
+  io.ctrl_out.ctrl.exe_int_ext := csr.io.int_ext
+  io.ctrl_out.ctrl.exe_exc_priv_inst := csr.io.priv_fault
+  io.ctrl_out.ctrl.exe_exc_load_misaligned := loadstore.io.load_misaligned
+  io.ctrl_out.ctrl.exe_exc_load_fault := loadstore.io.load_fault
+  io.ctrl_out.ctrl.exe_exc_store_misaligned := loadstore.io.store_misaligned
+  io.ctrl_out.ctrl.exe_exc_store_fault := loadstore.io.store_fault
+  io.ctrl_out.if_stage.exe_address := exe_address
+  io.ctrl_out.if_stage.exe_evec := exe_evec
+  io.ctrl_out.if_stage.exe_mepc := exe_mepc
 
   // Outputs to memory stage
   io.out.mem.mem_reg_tid := exe_reg_tid
@@ -180,15 +174,11 @@ class ExecuteStage(confHash: UInt)(implicit conf: FlexpretConfiguration) extends
   io.out.mem.mem_reg_address := exe_address
   io.out.mem.load_data := loadstore.io.data_out
   io.out.mem.mem_mul_result := mem_mul_result
-  io.out.mem.imem_store := io.imem_store
 
   // CSR outputs for host, gpio, slots, etc.
-  io.csr_out.slots := csr.io.slots
-  io.csr_out.tmodes := csr.io.tmodes
+  io.csr_out.schedule.slots := csr.io.slots
+  io.csr_out.schedule.tmodes := csr.io.tmodes
   io.csr_out.evecs := csr.io.evecs
-  io.csr_out.mepcs := csr.io.mepcs
-  io.csr_out.int_ext := csr.io.int_ext
-  io.csr_out.priv_fault := csr.io.priv_fault
   io.csr_out.host <> csr.io.host
   io.csr_out.gpio <> csr.io.gpio
 

@@ -27,83 +27,93 @@ import flexpret.util.uintToBitPatObject._
 
 class ControlDatapathIO(implicit val conf: FlexpretConfiguration) extends Bundle
 {
-  // outputs to datapath (control independent)
-  val id_out  = new Bundle {
-    // outputs to datapath (control independent)
+  // Control -> Datapath
+  val if_ctrl = new Bundle {
+    val next_pc_sel          = Output(Vec(conf.threads, UInt(NPC_WI.W)))
+    val next_pc_sel_csr_addr = Output(UInt(12.W))
+    val next_tid             = Output(UInt(conf.threadBits.W))
+    val next_valid           = Output(Bool())
+  }
+
+  val id_ctrl = new Bundle {
     val dec_imm_sel     = Output(UInt(IMM_WI.W))
     val dec_op1_sel     = Output(UInt(OP1_WI.W))
     val dec_op2_sel     = Output(UInt(OP2_WI.W))
-
-    // outputs to datapath (control dependent)
     val dec_rs1_sel     = Output(UInt(RS1_WI.W))
     val dec_rs2_sel     = Output(UInt(RS2_WI.W))
   }
 
-  //val dec_imm_sel     = Output(UInt(IMM_WI.W))
-  //val dec_op1_sel     = Output(UInt(OP1_WI.W))
-  //val dec_op2_sel     = Output(UInt(OP2_WI.W))
-  val exe_alu_type    = Output(ALUTypes())
-  val exe_br_type     = Output(UInt(BR_WI.W))
-  val exe_csr_type    = Output(UInt(CSR_WI.W))
-  val exe_mul_type    = Output(UInt(MUL_WI.W))
-  val exe_rd_data_sel = Output(UInt(EXE_RD_WI.W))
-  val exe_mem_type    = Output(UInt(MEM_WI.W))
-  val mem_rd_data_sel = Output(UInt(MEM_RD_WI.W))
+  val exe_ctrl = new Bundle {
+    val exe_alu_type    = Output(ALUTypes())
+    val exe_br_type     = Output(UInt(BR_WI.W))
+    val exe_csr_type    = Output(UInt(CSR_WI.W))
+    val exe_mul_type    = Output(UInt(MUL_WI.W))
+    val exe_rd_data_sel = Output(UInt(EXE_RD_WI.W))
+    val exe_mem_type    = Output(UInt(MEM_WI.W))
+    val exe_load        = Output(Bool())
+    val exe_store       = Output(Bool())
+    val exe_csr_write   = Output(Bool())
+    val exe_exception   = Output(Bool())
+    val exe_cause       = Output(UInt(CAUSE_WI.W))
+    val exe_kill        = Output(Bool())
+    val exe_sleep_du    = Output(Bool())
+    val exe_sleep_wu    = Output(Bool())
+    val exe_ie          = Output(Bool())
+    val exe_ee          = Output(Bool())
+    val exe_mret        = Output(Bool())
+    val exe_cycle       = Output(Bool())
+    val exe_instret     = Output(Bool())
+    val exe_valid       = Output(Bool())
+  }
 
-  // outputs to datapath (control dependent)
-  val next_pc_sel     = Output(Vec(conf.threads, UInt(NPC_WI.W)))
-  val next_pc_sel_csr_addr = Output(UInt(12.W))
-  val next_tid        = Output(UInt(conf.threadBits.W))
-  val next_valid      = Output(Bool())
-  //val dec_rs1_sel     = Output(UInt(RS1_WI.W))
-  //val dec_rs2_sel     = Output(UInt(RS2_WI.W))
-  val exe_valid       = Output(Bool())
-  val exe_load        = Output(Bool())
-  val exe_store       = Output(Bool())
-  val exe_csr_write   = Output(Bool())
-  val exe_exception   = Output(Bool()) // exception occurred
-  val exe_cause       = Output(UInt(CAUSE_WI.W))
-  val exe_kill        = Output(Bool()) // kill stage for unknown instruction
-  val exe_sleep_du    = Output(Bool())
-  val exe_sleep_wu    = Output(Bool())
-  val exe_ie          = Output(Bool()) // IE
-  val exe_ee          = Output(Bool()) // EE
-  val exe_mret        = Output(Bool()) // return from exception
-  val exe_cycle       = Output(Bool()) // stats
-  val exe_instret     = Output(Bool()) // stats
-  val mem_rd_write    = Output(Bool())
+  val mem_ctrl = new Bundle {
+    val mem_rd_data_sel = Output(UInt(MEM_RD_WI.W))
+    val mem_rd_write    = Output(Bool())
+  }
 
-  // inputs from datapath
-  val if_tid      = Input(UInt(conf.threadBits.W))
-  val dec_tid     = Input(UInt(conf.threadBits.W))
-  val dec_inst    = Input(UInt(32.W))
-  val exe_br_cond = Input(Bool())
-  val exe_tid     = Input(UInt(conf.threadBits.W))
-  val exe_rd_addr = Input(UInt(REG_ADDR_BITS.W))
-  
-  val exe_expire_du = Input(Vec(conf.threads, Bool()))
-  val exe_expire_wu = Input(Vec(conf.threads, Bool()))
-  val exe_expire_ie = Input(Vec(conf.threads, Bool()))
-  val exe_expire_ee = Input(Vec(conf.threads, Bool()))
+  // Datapath -> Control
+  val if_in = new Bundle {
+    val if_tid            = Input(UInt(conf.threadBits.W))
+    val if_exc_misaligned = Input(Bool())
+    val if_exc_fault      = Input(Bool())
+  }
 
-  val timer_expire_du_wu = Input(Vec(conf.threads, Bool()))
-  
-  val csr_slots   = Input(Vec(8, UInt(SLOT_WI.W)))
-  val csr_tmodes  = Input(Vec(conf.threads, UInt(TMODE_WI.W)))
-  val mem_tid     = Input(UInt(conf.threadBits.W))
-  val mem_rd_addr = Input(UInt(REG_ADDR_BITS.W))
-  val wb_tid      = Input(UInt(conf.threadBits.W))
-  val wb_rd_addr  = Input(UInt(REG_ADDR_BITS.W))
+  val id_in = new Bundle {
+    val dec_tid  = Input(UInt(conf.threadBits.W))
+    val dec_inst = Input(UInt(32.W))
+  }
 
-  // exceptions/interrupts
-  val if_exc_misaligned        = Input(Bool())
-  val if_exc_fault             = Input(Bool())
-  val exe_exc_priv_inst        = Input(Bool())
-  val exe_exc_load_misaligned  = Input(Bool())
-  val exe_exc_load_fault       = Input(Bool())
-  val exe_exc_store_misaligned = Input(Bool())
-  val exe_exc_store_fault      = Input(Bool())
-  val exe_int_ext              = Input(Bool())
+  val exe_in = new Bundle {
+    val exe_br_cond        = Input(Bool())
+    val exe_tid            = Input(UInt(conf.threadBits.W))
+    val exe_rd_addr        = Input(UInt(REG_ADDR_BITS.W))
+    val exe_expire_du      = Input(Vec(conf.threads, Bool()))
+    val exe_expire_wu      = Input(Vec(conf.threads, Bool()))
+    val exe_expire_ie      = Input(Vec(conf.threads, Bool()))
+    val exe_expire_ee      = Input(Vec(conf.threads, Bool()))
+    val timer_expire_du_wu = Input(Vec(conf.threads, Bool()))
+    val exe_int_ext        = Input(Bool())
+    val exe_exc_priv_inst  = Input(Bool())
+    val exe_exc_load_misaligned = Input(Bool())
+    val exe_exc_load_fault      = Input(Bool())
+    val exe_exc_store_misaligned = Input(Bool())
+    val exe_exc_store_fault      = Input(Bool())
+  }
+
+  val mem_in = new Bundle {
+    val mem_tid     = Input(UInt(conf.threadBits.W))
+    val mem_rd_addr = Input(UInt(REG_ADDR_BITS.W))
+  }
+
+  val wb_in = new Bundle {
+    val wb_tid     = Input(UInt(conf.threadBits.W))
+    val wb_rd_addr = Input(UInt(REG_ADDR_BITS.W))
+  }
+
+  val csr_in = new Bundle {
+    val slots  = Input(Vec(8, UInt(SLOT_WI.W)))
+    val tmodes = Input(Vec(conf.threads, UInt(TMODE_WI.W)))
+  }
 }
 
 class Control(implicit val conf: FlexpretConfiguration) extends Module
@@ -194,8 +204,8 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
               } else { default })
   )
 
-  //val decoded_inst = ListLookup(io.dec_inst, default, decode_table)
-  val decoded_inst = DecodeLogic(io.dec_inst, default, decode_table)
+  //val decoded_inst = ListLookup(io.id_in.dec_inst, default, decode_table)
+  val decoded_inst = DecodeLogic(io.id_in.dec_inst, default, decode_table)
 
   // decoded information
 
@@ -213,16 +223,16 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val exe_reg_mem_type    = RegNext(dec_mem_type)
   val mem_reg_rd_data_sel = RegNext(RegNext(dec_mem_rd_data_sel))
 
-  io.id_out.dec_imm_sel     := dec_imm_sel
-  io.id_out.dec_op1_sel     := dec_op1_sel
-  io.id_out.dec_op2_sel     := dec_op2_sel
-  io.exe_alu_type    := exe_reg_alu_type
-  io.exe_br_type     := exe_reg_br_type
-  io.exe_csr_type    := exe_reg_csr_type
-  io.exe_mul_type    := exe_reg_mul_type
-  io.exe_rd_data_sel := exe_reg_rd_data_sel
-  io.exe_mem_type    := exe_reg_mem_type
-  io.mem_rd_data_sel := mem_reg_rd_data_sel
+  io.id_ctrl.dec_imm_sel     := dec_imm_sel
+  io.id_ctrl.dec_op1_sel     := dec_op1_sel
+  io.id_ctrl.dec_op2_sel     := dec_op2_sel
+  io.exe_ctrl.exe_alu_type    := exe_reg_alu_type
+  io.exe_ctrl.exe_br_type     := exe_reg_br_type
+  io.exe_ctrl.exe_csr_type    := exe_reg_csr_type
+  io.exe_ctrl.exe_mul_type    := exe_reg_mul_type
+  io.exe_ctrl.exe_rd_data_sel := exe_reg_rd_data_sel
+  io.exe_ctrl.exe_mem_type    := exe_reg_mem_type
+  io.mem_ctrl.mem_rd_data_sel := mem_reg_rd_data_sel
 
 
   // ************************************************************
@@ -264,13 +274,13 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val next_valid    = Wire(Bool())
   val if_reg_valid  = RegNext(next_valid, init = false.B)
   val if_pre_valid  = if_reg_valid &&
-                      !(dec_stall && (io.if_tid === io.dec_tid)) &&
-                      stall_count(io.if_tid) === 0.U
+                      !(dec_stall && (io.if_in.if_tid === io.id_in.dec_tid)) &&
+                      stall_count(io.if_in.if_tid) === 0.U
   val if_valid      = if_pre_valid &&
-                      !(exe_flush && (io.if_tid === io.exe_tid))
+                      !(exe_flush && (io.if_in.if_tid === io.exe_in.exe_tid))
   val dec_reg_valid = RegNext(if_valid,   init = false.B)
   val dec_valid     = dec_reg_valid &&
-                      !(exe_flush && (io.dec_tid === io.exe_tid))
+                      !(exe_flush && (io.id_in.dec_tid === io.exe_in.exe_tid))
   val exe_reg_valid = RegNext(dec_valid,  init = false.B)
   val exe_valid     = exe_reg_valid && !exe_exception
   val mem_reg_valid = RegNext(exe_valid,  init = false.B)
@@ -285,8 +295,8 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   // tmodes).
   val next_tid = Wire(UInt())
   val scheduler = Module(new Scheduler())
-  scheduler.io.slots := io.csr_slots
-  scheduler.io.thread_modes := io.csr_tmodes
+  scheduler.io.slots := io.csr_in.slots
+  scheduler.io.thread_modes := io.csr_in.tmodes
   if(!conf.regSchedule) {
     next_tid := scheduler.io.thread
     next_valid := scheduler.io.valid
@@ -297,7 +307,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
 
   // Keep track of address and decision to write to rd, used for forwarding
   // logic and writeback stage.
-  val dec_rd_write = (io.dec_inst(11, 7) =/= 0.U) && dec_rd_en.asBool
+  val dec_rd_write = (io.id_in.dec_inst(11, 7) =/= 0.U) && dec_rd_en.asBool
   // dec_reg_valid != dec_valid requires flush, next instruction in decode will
   // not be valid if from same thread, so forwarding decision doesn't matter
   val exe_reg_rd_write = RegNext(dec_rd_write && dec_reg_valid)
@@ -336,13 +346,13 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val exe_reg_branch = RegNext(dec_branch.asBool)
   val exe_reg_jump = RegNext(dec_jump.asBool)
   // Assumes exception has higher PC priority than branch/jump
-  val exe_brjmp = exe_reg_valid && (exe_reg_jump || (exe_reg_branch && io.exe_br_cond))
+  val exe_brjmp = exe_reg_valid && (exe_reg_jump || (exe_reg_branch && io.exe_in.exe_br_cond))
   // More conservative wrt valid
-  //val exe_brjmp = exe_valid && (exe_reg_jump || (exe_reg_branch && io.exe_br_cond))
+  //val exe_brjmp = exe_valid && (exe_reg_jump || (exe_reg_branch && io.exe_in.exe_br_cond))
 
   // Keep track of delay_until instruction.
-  val exe_expire_du_wu = io.exe_expire_du(io.exe_tid) || io.exe_expire_wu(io.exe_tid)
-  val exe_expire_ie_ee = io.exe_expire_ie(io.exe_tid) || io.exe_expire_ee(io.exe_tid)
+  val exe_expire_du_wu = io.exe_in.exe_expire_du(io.exe_in.exe_tid) || io.exe_in.exe_expire_wu(io.exe_in.exe_tid)
+  val exe_expire_ie_ee = io.exe_in.exe_expire_ie(io.exe_in.exe_tid) || io.exe_in.exe_expire_ee(io.exe_in.exe_tid)
   val exe_expire = exe_expire_du_wu || exe_expire_ie_ee
   
   val exe_du: Bool = if (conf.delayUntil) {
@@ -352,7 +362,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
     // Assumes exception has higher PC priority than DU/WU
     
     val exe_reg_du = RegNext(dec_du.asBool)
-    exe_reg_valid && exe_reg_du && !io.timer_expire_du_wu(io.exe_tid)
+    exe_reg_valid && exe_reg_du && !io.exe_in.timer_expire_du_wu(io.exe_in.exe_tid)
     // Otherwise just keep executing.
   } else {
     false.B
@@ -365,7 +375,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
     // WU: adress of WU+4 (branch to next instruction)
     // Assumes exception has higher PC priority than DU/WU
     val exe_reg_wu = RegNext(dec_wu.asBool)
-    exe_reg_valid && exe_reg_wu && !io.timer_expire_du_wu(io.exe_tid)
+    exe_reg_valid && exe_reg_wu && !io.exe_in.timer_expire_du_wu(io.exe_in.exe_tid)
     // Otherwise just keep executing.
   } else {
     false.B
@@ -383,9 +393,9 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val exe_ie = Wire(Bool())
   val exe_ee = Wire(Bool())
   if(conf.interruptExpire) {
-  val exe_reg_ie = RegNext(dec_ie.asBool && io.dec_inst(25).asBool)
+  val exe_reg_ie = RegNext(dec_ie.asBool && io.id_in.dec_inst(25).asBool)
   exe_ie := exe_valid && exe_reg_ie
-  val exe_reg_ee = RegNext(dec_ie.asBool && !io.dec_inst(25).asBool)
+  val exe_reg_ee = RegNext(dec_ie.asBool && !io.id_in.dec_inst(25).asBool)
   exe_ee := exe_valid && exe_reg_ee
   } else {
     exe_ie := false.B
@@ -398,20 +408,20 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   if(conf.bypassing) {
     // Assume rs1/rs2 select doesn't matter if execute stage killed (don't need to wait on exe_valid signal).
     // Also doesn't matter if data forwarded if rs1 or rs2 not used.
-    val dec_rs1_addr = io.dec_inst(19, 15)
-    val dec_rs2_addr = io.dec_inst(24, 20)
-    val dec_check_exe = (io.dec_tid === io.exe_tid) && exe_reg_rd_write
-    val dec_check_mem = (io.dec_tid === io.mem_tid) && mem_reg_rd_write
-    val dec_check_wb  = (io.dec_tid === io.wb_tid)  && wb_reg_rd_write
+    val dec_rs1_addr = io.id_in.dec_inst(19, 15)
+    val dec_rs2_addr = io.id_in.dec_inst(24, 20)
+    val dec_check_exe = (io.id_in.dec_tid === io.exe_in.exe_tid) && exe_reg_rd_write
+    val dec_check_mem = (io.id_in.dec_tid === io.mem_in.mem_tid) && mem_reg_rd_write
+    val dec_check_wb  = (io.id_in.dec_tid === io.wb_in.wb_tid)  && wb_reg_rd_write
     dec_rs1_sel :=
-      Mux(dec_check_exe && (dec_rs1_addr === io.exe_rd_addr), RS1_EXE,
-      Mux(dec_check_mem && (dec_rs1_addr === io.mem_rd_addr), RS1_MEM,
-      Mux(dec_check_wb  && (dec_rs1_addr === io.wb_rd_addr),  RS1_WB,
+      Mux(dec_check_exe && (dec_rs1_addr === io.exe_in.exe_rd_addr), RS1_EXE,
+      Mux(dec_check_mem && (dec_rs1_addr === io.mem_in.mem_rd_addr), RS1_MEM,
+      Mux(dec_check_wb  && (dec_rs1_addr === io.wb_in.wb_rd_addr),  RS1_WB,
       RS1_DEC)))
     dec_rs2_sel :=
-      Mux(dec_check_exe && (dec_rs2_addr === io.exe_rd_addr), RS2_EXE,
-      Mux(dec_check_mem && (dec_rs2_addr === io.mem_rd_addr), RS2_MEM,
-      Mux(dec_check_wb  && (dec_rs2_addr === io.wb_rd_addr),  RS2_WB,
+      Mux(dec_check_exe && (dec_rs2_addr === io.exe_in.exe_rd_addr), RS2_EXE,
+      Mux(dec_check_mem && (dec_rs2_addr === io.mem_in.mem_rd_addr), RS2_MEM,
+      Mux(dec_check_wb  && (dec_rs2_addr === io.wb_in.wb_rd_addr),  RS2_WB,
       RS2_DEC)))
   } else {
     dec_rs1_sel := RS1_DEC
@@ -421,32 +431,32 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   // Determine how to update PC for each thread.
   val next_pc_sel = Wire(Vec(conf.threads, UInt(2.W)))
   for(tid <- 0 until conf.threads) { next_pc_sel(tid) := NPC_PCREG }
-  when(if_pre_valid || io.exe_expire_du(io.if_tid)) { next_pc_sel(io.if_tid) := NPC_PLUS4 }
+  when(if_pre_valid || io.exe_in.exe_expire_du(io.if_in.if_tid)) { next_pc_sel(io.if_in.if_tid) := NPC_PLUS4 }
   if(!conf.regBrJmp) {
-    when(exe_brjmp || exe_du_wu)   { next_pc_sel(io.exe_tid) := NPC_BRJMP }
+    when(exe_brjmp || exe_du_wu)   { next_pc_sel(io.exe_in.exe_tid) := NPC_BRJMP }
     } else {
-    when(mem_reg_brjmp)         { next_pc_sel(io.mem_tid) := NPC_BRJMP }
+    when(mem_reg_brjmp)         { next_pc_sel(io.mem_in.mem_tid) := NPC_BRJMP }
   }
 
-  io.next_pc_sel_csr_addr := RegInit(0.U(12.W))
+  io.if_ctrl.next_pc_sel_csr_addr := RegInit(0.U(12.W))
   if(conf.exceptions) {
     if(!conf.regEvec) {
       when(exe_exception) {
-        next_pc_sel(io.exe_tid) := NPC_CSR
-        io.next_pc_sel_csr_addr := CSRs.evec.U
+        next_pc_sel(io.exe_in.exe_tid) := NPC_CSR
+        io.if_ctrl.next_pc_sel_csr_addr := CSRs.evec.U
       }
     } else {
       when(mem_reg_exception) {
-        next_pc_sel(io.mem_tid) := NPC_CSR
-        io.next_pc_sel_csr_addr := CSRs.evec.U
+        next_pc_sel(io.mem_in.mem_tid) := NPC_CSR
+        io.if_ctrl.next_pc_sel_csr_addr := CSRs.evec.U
       }
     }
   }
 
   when(exe_mret) {
-    next_pc_sel(io.exe_tid) := NPC_CSR
+    next_pc_sel(io.exe_in.exe_tid) := NPC_CSR
     when (exe_reg_mret) {
-      io.next_pc_sel_csr_addr := CSRs.mepc.U
+      io.if_ctrl.next_pc_sel_csr_addr := CSRs.mepc.U
     }
   }
 
@@ -456,7 +466,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   // If branch taken, kill any instructions from same thread in pipeline
   when(exe_brjmp || exe_mret) {
     exe_flush := true.B
-    if(conf.regBrJmp) { stall_count(io.exe_tid) := 1.U }
+    if(conf.regBrJmp) { stall_count(io.exe_in.exe_tid) := 1.U }
   }
 
   // If thread going to sleep, kill any instructions from same thread until
@@ -464,9 +474,9 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   when(exe_sleep) {
     exe_flush := true.B
     if(!conf.regSchedule) {
-      stall_count(io.exe_tid) := 1.U // takes cycle for sleep to affect schedule
+      stall_count(io.exe_in.exe_tid) := 1.U // takes cycle for sleep to affect schedule
     } else {
-      stall_count(io.exe_tid) := 2.U // takes 2 cycles for sleep to affect schedule
+      stall_count(io.exe_in.exe_tid) := 2.U // takes 2 cycles for sleep to affect schedule
     }
   }
 
@@ -490,12 +500,12 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   // killing any instruction with the same thread ID in fetch for 2 cycles.
   when(dec_reg_valid && dec_fence_i.asBool) {
     dec_stall := true.B
-    stall_count(io.exe_tid) := 1.U
+    stall_count(io.exe_in.exe_tid) := 1.U
   }
 
   // Not anymore...
   // If CSRs.compare set, comparison not valid in next cycle yet
-  //when(dec_reg_valid && dec_csr.asBool && (io.dec_inst(31, 20) === UInt(CSRs.compare))) {
+  //when(dec_reg_valid && dec_csr.asBool && (io.id_in.dec_inst(31, 20) === UInt(CSRs.compare))) {
   //  dec_stall := true.B
   //}
 
@@ -514,8 +524,8 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
 
   // Fetch stage exceptions
   val (if_exc, if_cause) = check_exceptions(List(
-      (io.if_exc_misaligned, Causes.misaligned_fetch),
-      (io.if_exc_fault, Causes.fault_fetch)
+      (io.if_in.if_exc_misaligned, Causes.misaligned_fetch),
+      (io.if_in.if_exc_fault, Causes.fault_fetch)
     ))
 
   val dec_reg_exc = RegNext(if_exc)
@@ -534,17 +544,17 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   // Caused by known instruction in execute stage, let logic that threw
   // exception also prevent commit
   val (exe_inst_exc, exe_inst_cause) = check_exceptions(List(
-      (io.exe_exc_priv_inst, Causes.privileged_instruction),
-      (io.exe_exc_load_misaligned, Causes.misaligned_load),
-      (io.exe_exc_load_fault, Causes.fault_load),
-      (io.exe_exc_store_misaligned, Causes.misaligned_store),
-      (io.exe_exc_store_fault, Causes.fault_store)
+      (io.exe_in.exe_exc_priv_inst, Causes.privileged_instruction),
+      (io.exe_in.exe_exc_load_misaligned, Causes.misaligned_load),
+      (io.exe_in.exe_exc_load_fault, Causes.fault_load),
+      (io.exe_in.exe_exc_store_misaligned, Causes.misaligned_store),
+      (io.exe_in.exe_exc_store_fault, Causes.fault_store)
     ))
   // Caused by unknown instruction in execute stage, prevent all commits
   val (exe_any_exc, exe_any_cause) = check_exceptions(List(
-      (io.exe_expire_ee(io.exe_tid), Causes.ee),
-      (io.exe_expire_ie(io.exe_tid), Causes.ie),
-      (io.exe_int_ext, Causes.external_int)
+      (io.exe_in.exe_expire_ee(io.exe_in.exe_tid), Causes.ee),
+      (io.exe_in.exe_expire_ie(io.exe_in.exe_tid), Causes.ie),
+      (io.exe_in.exe_int_ext, Causes.external_int)
     ))
 
   // Prevent any commit if detected before execute stage or caused by unknown
@@ -560,8 +570,8 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
     // must be valid instruction otherwise hard to know what PC to store
     when(exe_reg_valid && (exe_reg_exc || exe_inst_exc || exe_any_exc)) {
       exe_exception := true.B
-      if(conf.regEvec) { stall_count(io.exe_tid) := 1.U }
-      else { stall_count(io.exe_tid) := 0.U }
+      if(conf.regEvec) { stall_count(io.exe_in.exe_tid) := 1.U }
+      else { stall_count(io.exe_in.exe_tid) := 0.U }
     }
     exe_exception_cause := Mux(exe_reg_exc, exe_reg_cause,
                            Mux(exe_inst_exc, exe_inst_cause, exe_any_cause))
@@ -572,7 +582,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   if(!conf.bypassing) {
     exe_flush := false.B
     dec_stall := false.B
-    stall_count(io.exe_tid) := 0.U
+    stall_count(io.exe_in.exe_tid) := 0.U
   }
 
   // stats
@@ -586,25 +596,25 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   }
 
   // to datapath
-  io.next_tid      := next_tid
-  io.next_valid    := next_valid
-  io.next_pc_sel   := next_pc_sel
-  io.id_out.dec_rs1_sel   := dec_rs1_sel
-  io.id_out.dec_rs2_sel   := dec_rs2_sel
-  io.exe_valid     := exe_reg_valid
-  io.exe_load      := exe_load
-  io.exe_store     := exe_store
-  io.exe_csr_write := exe_csr_write
-  io.exe_exception := exe_exception
-  io.exe_cause     := exe_exception_cause
-  io.exe_kill      := exe_kill
-  io.exe_sleep_du  := exe_sleep_du
-  io.exe_sleep_wu  := exe_sleep_wu
-  io.exe_ie        := exe_ie
-  io.exe_ee        := exe_ee
-  io.exe_mret      := exe_reg_mret
-  io.exe_cycle     := exe_cycle
-  io.exe_instret   := exe_instret
-  io.mem_rd_write  := mem_rd_write
+  io.if_ctrl.next_tid      := next_tid
+  io.if_ctrl.next_valid    := next_valid
+  io.if_ctrl.next_pc_sel   := next_pc_sel
+  io.id_ctrl.dec_rs1_sel   := dec_rs1_sel
+  io.id_ctrl.dec_rs2_sel   := dec_rs2_sel
+  io.exe_ctrl.exe_valid     := exe_reg_valid
+  io.exe_ctrl.exe_load      := exe_load
+  io.exe_ctrl.exe_store     := exe_store
+  io.exe_ctrl.exe_csr_write := exe_csr_write
+  io.exe_ctrl.exe_exception := exe_exception
+  io.exe_ctrl.exe_cause     := exe_exception_cause
+  io.exe_ctrl.exe_kill      := exe_kill
+  io.exe_ctrl.exe_sleep_du  := exe_sleep_du
+  io.exe_ctrl.exe_sleep_wu  := exe_sleep_wu
+  io.exe_ctrl.exe_ie        := exe_ie
+  io.exe_ctrl.exe_ee        := exe_ee
+  io.exe_ctrl.exe_mret      := exe_reg_mret
+  io.exe_ctrl.exe_cycle     := exe_cycle
+  io.exe_ctrl.exe_instret   := exe_instret
+  io.mem_ctrl.mem_rd_write  := mem_rd_write
 }
 
