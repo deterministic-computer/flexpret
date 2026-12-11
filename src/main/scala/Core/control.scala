@@ -28,9 +28,20 @@ import flexpret.util.uintToBitPatObject._
 class ControlDatapathIO(implicit val conf: FlexpretConfiguration) extends Bundle
 {
   // outputs to datapath (control independent)
-  val dec_imm_sel     = Output(UInt(IMM_WI.W))
-  val dec_op1_sel     = Output(UInt(OP1_WI.W))
-  val dec_op2_sel     = Output(UInt(OP2_WI.W))
+  val id_out  = new Bundle {
+    // outputs to datapath (control independent)
+    val dec_imm_sel     = Output(UInt(IMM_WI.W))
+    val dec_op1_sel     = Output(UInt(OP1_WI.W))
+    val dec_op2_sel     = Output(UInt(OP2_WI.W))
+
+    // outputs to datapath (control dependent)
+    val dec_rs1_sel     = Output(UInt(RS1_WI.W))
+    val dec_rs2_sel     = Output(UInt(RS2_WI.W))
+  }
+
+  //val dec_imm_sel     = Output(UInt(IMM_WI.W))
+  //val dec_op1_sel     = Output(UInt(OP1_WI.W))
+  //val dec_op2_sel     = Output(UInt(OP2_WI.W))
   val exe_alu_type    = Output(ALUTypes())
   val exe_br_type     = Output(UInt(BR_WI.W))
   val exe_csr_type    = Output(UInt(CSR_WI.W))
@@ -44,8 +55,8 @@ class ControlDatapathIO(implicit val conf: FlexpretConfiguration) extends Bundle
   val next_pc_sel_csr_addr = Output(UInt(12.W))
   val next_tid        = Output(UInt(conf.threadBits.W))
   val next_valid      = Output(Bool())
-  val dec_rs1_sel     = Output(UInt(RS1_WI.W))
-  val dec_rs2_sel     = Output(UInt(RS2_WI.W))
+  //val dec_rs1_sel     = Output(UInt(RS1_WI.W))
+  //val dec_rs2_sel     = Output(UInt(RS2_WI.W))
   val exe_valid       = Output(Bool())
   val exe_load        = Output(Bool())
   val exe_store       = Output(Bool())
@@ -202,9 +213,9 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val exe_reg_mem_type    = RegNext(dec_mem_type)
   val mem_reg_rd_data_sel = RegNext(RegNext(dec_mem_rd_data_sel))
 
-  io.dec_imm_sel     := dec_imm_sel
-  io.dec_op1_sel     := dec_op1_sel
-  io.dec_op2_sel     := dec_op2_sel
+  io.id_out.dec_imm_sel     := dec_imm_sel
+  io.id_out.dec_op1_sel     := dec_op1_sel
+  io.id_out.dec_op2_sel     := dec_op2_sel
   io.exe_alu_type    := exe_reg_alu_type
   io.exe_br_type     := exe_reg_br_type
   io.exe_csr_type    := exe_reg_csr_type
@@ -578,8 +589,8 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   io.next_tid      := next_tid
   io.next_valid    := next_valid
   io.next_pc_sel   := next_pc_sel
-  io.dec_rs1_sel   := dec_rs1_sel
-  io.dec_rs2_sel   := dec_rs2_sel
+  io.id_out.dec_rs1_sel   := dec_rs1_sel
+  io.id_out.dec_rs2_sel   := dec_rs2_sel
   io.exe_valid     := exe_reg_valid
   io.exe_load      := exe_load
   io.exe_store     := exe_store

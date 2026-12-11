@@ -9,11 +9,11 @@ package flexpret.core
 
 import chisel3._
 import chisel3.util._
-
 import Core.Causes
 import Core.FlexpretConstants._
 import Core.LoadStore
 import Core.CSRs
+import flexpret.core.instruction_decode.{InstructionDecode}
 import flexpret.core.instruction_fetch.InstructionFetch
 
 class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: FlexpretConfiguration) extends Module {
@@ -46,14 +46,8 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   // ************************************************************
   // Pipeline Registers and Cross-Stage Signals
 
-  // decode stage
-  val dec_reg_tid = Reg(UInt())
-  val dec_reg_pc = Reg(UInt()) // alu op1, exception address
-  val dec_reg_pc4 = Reg(UInt()) // rd for JAL*
-  val dec_reg_inst = Reg(UInt(32.W)) // decoded by control unit
-
   // execute stage
-  val exe_reg_inst = RegNext(dec_reg_inst) // for debugging
+  val exe_reg_inst = Reg(UInt())
   val exe_reg_tid = Reg(UInt())
   val exe_reg_rd_addr = Reg(UInt())
   val exe_reg_op1 = Reg(UInt()) // either rs1, PC, or 0
@@ -97,23 +91,23 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   val regfile = Module(RegisterFile(readPorts = 2, writePorts = 1))
   val if_stage = Module(new InstructionFetch())
 
-  // Control → IF
+  // Control -> IF
   if_stage.io.next_pc_select := io.control.next_pc_sel
   if_stage.io.next_pc_sel_csr_addr := io.control.next_pc_sel_csr_addr
   if_stage.io.next_tid := io.control.next_tid
   if_stage.io.next_valid := io.control.next_valid
 
-  // I-Mem ↔ IF
+  // I-Mem <-> IF
   io.imem.r.addr := if_stage.io.imem_r_addr
   io.imem.r.enable := if_stage.io.imem_r_enable
   if_stage.io.imem_r_data_out := io.imem.r.data_out
 
-  // Forward signals (EXE/MEM → IF)
+  // Forward signals (EXE/MEM -> IF)
   if_stage.io.npc_brjmp_target := (if (conf.regBrJmp) mem_reg_address else exe_address)
   if_stage.io.npc_evec_target  := (if (conf.regEvec) mem_evec else exe_evec)
   if_stage.io.npc_mepc_target  := exe_mepc
 
-  // IF → Register File
+  // IF -> Register File
   regfile.io.read(0).thread := if_stage.io.regfile_rd(0).thread
   regfile.io.read(0).addr   := if_stage.io.regfile_rd(0).addr
   regfile.io.read(1).thread := if_stage.io.regfile_rd(1).thread
@@ -123,90 +117,53 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   if (debug) io.debugIO.get.rs2_thread := if_stage.io.regfile_rd(1).thread
   if (debug) io.debugIO.get.rs2_addr   := if_stage.io.regfile_rd(1).addr
 
-  // IF → Control
+  // IF -> Control
   io.control.if_tid := if_stage.io.if_tid
   io.control.if_exc_misaligned := if_stage.io.if_exc_misaligned
   io.control.if_exc_fault := if_stage.io.if_exc_fault
-
-  // IF → DECODE (pipeline register)
-  dec_reg_tid := if_stage.io.out.tid
-  dec_reg_pc  := if_stage.io.out.pc
-  dec_reg_pc4 := if_stage.io.out.pc4
-  dec_reg_inst := if_stage.io.out.inst
 
   // ************************************************************
   // Decode Stage
 
   // rs1 and rs2 are returned by register file, but updated value may need to be
   // forwarded from later stages.
-  val dec_rs1_data = Wire(Bits())
-  val dec_rs2_data = Wire(Bits())
   val regfile_rs1_data = if (debug) io.debugIO.get.rs1_value else regfile.io.read(0).data
   val regfile_rs2_data = if (debug) io.debugIO.get.rs2_value else regfile.io.read(1).data
-  if (conf.bypassing) {
-    dec_rs1_data := MuxLookup(io.control.dec_rs1_sel, regfile_rs1_data)(Seq(
-      RS1_EXE -> exe_rd_data,
-      RS1_MEM -> mem_rd_data,
-      RS1_WB -> wb_rd_data //,
-      //RS1_DEC -> regfile_rs1_data //FIXME: causes chisel verilog bug
-    ))
-    dec_rs2_data := MuxLookup(io.control.dec_rs2_sel, regfile_rs2_data)(Seq(
-      RS2_EXE -> exe_rd_data,
-      RS2_MEM -> mem_rd_data,
-      RS2_WB -> wb_rd_data //,
-      //RS2_DEC -> regfile_rs2_data //FIXME: causes chisel verilog bug
-    ))
-  } else {
-    dec_rs1_data := regfile_rs1_data
-    dec_rs2_data := regfile_rs2_data
-  }
 
-  // Generate immediate values.
-  val dec_imm_i = Cat(Fill(21, dec_reg_inst(31)), dec_reg_inst(30, 20))
-  val dec_imm_s = Cat(Fill(21, dec_reg_inst(31)), dec_reg_inst(30, 25), dec_reg_inst(11, 7))
-  val dec_imm_b = Cat(Fill(20, dec_reg_inst(31)), dec_reg_inst(7), dec_reg_inst(30, 25), dec_reg_inst(11, 8), 0.U(1.W))
-  val dec_imm_u = Cat(dec_reg_inst(31, 12), 0.U(12.W))
-  val dec_imm_j = Cat(Fill(12, dec_reg_inst(31)), dec_reg_inst(19, 12), dec_reg_inst(20), dec_reg_inst(30, 21), 0.U(1.W))
-  // For CSR
-  val dec_imm_z = Cat(0.U(27.W), dec_reg_inst(19, 15))
+  val instruction_decode = Module(new InstructionDecode())
 
-  val dec_imm = MuxLookup(io.control.dec_imm_sel, dec_imm_i)(Seq(
-    IMM_S -> dec_imm_s,
-    IMM_B -> dec_imm_b,
-    IMM_U -> dec_imm_u,
-    IMM_J -> dec_imm_j,
-    IMM_I -> dec_imm_i,
-    IMM_Z -> dec_imm_z
-  ))
+  // IF -> ID
+  instruction_decode.io.in := if_stage.io.out.fetch
 
-  // Set operands for ALU.
-  val dec_op1 = MuxLookup(io.control.dec_op1_sel, 0.U(32.W))(Seq(
-    OP1_RS1 -> dec_rs1_data,
-    OP1_PC -> dec_reg_pc
-  )) // default: OP1_0
-  val dec_op2 = MuxLookup(io.control.dec_op2_sel, 0.U(32.W))(Seq(
-    OP2_RS2 -> dec_rs2_data,
-    OP2_IMM -> dec_imm
-  )) // default: OP2_0
+  // EXE -> ID
+  instruction_decode.io.exe_in.exe_rd_data := exe_rd_data
+  instruction_decode.io.exe_in.mem_rd_data := mem_rd_data
+  instruction_decode.io.exe_in.wb_rd_data := wb_rd_data
 
-  val dec_csr_data = Mux(io.control.dec_op2_sel === OP2_IMM, dec_imm, dec_rs1_data)
+  // Register File -> ID
+  instruction_decode.io.rs1_value := regfile_rs1_data
+  instruction_decode.io.rs2_value := regfile_rs2_data
 
-  // Provide data to control.
-  io.control.dec_tid := dec_reg_tid
-  io.control.dec_inst := dec_reg_inst
+  // Control -> ID
+  instruction_decode.io.control_in := io.control.id_out
 
+  // ID -> Control
+  io.control.dec_tid := instruction_decode.io.control_out.dec_tid
+  io.control.dec_inst := instruction_decode.io.control_out.dec_inst
 
-  // Provide inputs to execute stage registers.
-  exe_reg_tid := dec_reg_tid
-  exe_reg_rd_addr := dec_reg_inst(11, 7)
-  exe_reg_op1 := dec_op1
-  exe_reg_op2 := dec_op2
-  exe_reg_rs1_data := dec_rs1_data
-  exe_reg_rs2_data := dec_rs2_data
-  exe_reg_pc := dec_reg_pc
-  exe_reg_pc4 := dec_reg_pc4
-  exe_reg_csr_addr := dec_reg_inst(31, 20)
-  exe_reg_csr_data := dec_csr_data
+  // Provide inputs to execute stage registers. (ID -> EXE)
+  exe_reg_pc := instruction_decode.io.out.ex.exe_reg_pc
+  exe_reg_pc4 := instruction_decode.io.out.ex.exe_reg_pc4
+  exe_reg_tid := instruction_decode.io.control_out.dec_tid
+  exe_reg_inst := instruction_decode.io.control_out.dec_inst //TODO: I think only needed for debugging
+
+  exe_reg_rd_addr := instruction_decode.io.out.ex.exe_reg_rd_addr;
+  exe_reg_op1 := instruction_decode.io.out.ex.dec_op1
+  exe_reg_op2 := instruction_decode.io.out.ex.dec_op2
+  exe_reg_rs1_data := instruction_decode.io.out.ex.dec_rs1_data
+  exe_reg_rs2_data := instruction_decode.io.out.ex.dec_rs2_data
+  exe_reg_csr_addr :=  instruction_decode.io.out.ex.dec_csr_addr;
+  exe_reg_csr_data := instruction_decode.io.out.ex.dec_csr_data
 
 
   // ************************************************************
@@ -298,7 +255,7 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   io.control.timer_expire_du_wu := csr.io.timer_expire_du_wu
 
   csr.io.if_tid := if_stage.io.if_tid
-  csr.io.dec_tid := dec_reg_tid
+  csr.io.dec_tid := instruction_decode.io.control_out.dec_tid
 
   // privileged
   csr.io.mret := io.control.exe_mret

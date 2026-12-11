@@ -42,11 +42,16 @@ class IFStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
   val if_exc_misaligned  = Output(Bool())
   val if_exc_fault       = Output(Bool())
   
-  // === Pipeline output → DECODE stage ===
+  // === Pipeline output → DECODE stage — grouped in a sub‑bundle
   val out = new Bundle {
-    val tid  = Output(UInt(conf.threadBits.W))
-    val pc   = Output(UInt(32.W))
-    val pc4  = Output(UInt(32.W))
-    val inst = Output(UInt(32.W))
+    // Sub‑bundle that holds the fetch‑stage payload
+    class IfOutBundle extends Bundle {
+      val tid  = Output(UInt(conf.threadBits.W))
+      val pc   = Output(UInt(32.W))
+      val pc4  = Output(UInt(32.W))
+      val inst = Output(UInt(32.W))
+    }
+    // expose the sub‑bundle as `fetch`
+    val fetch = new IfOutBundle
   }
 }

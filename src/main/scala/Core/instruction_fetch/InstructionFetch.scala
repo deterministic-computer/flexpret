@@ -92,8 +92,8 @@ class InstructionFetch(implicit conf: FlexpretConfiguration) extends Module {
   }
 
   // Pipeline output to decode stage.
-  io.out.tid  := if_reg_tid
-  io.out.pc   := if_reg_pc
-  io.out.pc4  := if_pc_plus4
-  io.out.inst := if_inst
+  io.out.fetch.tid  := if_reg_tid
+  io.out.fetch.pc   := if_reg_pc
+  io.out.fetch.pc4  := if_pc_plus4
+  io.out.fetch.inst := if_inst
 }
