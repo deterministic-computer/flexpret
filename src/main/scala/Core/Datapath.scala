@@ -98,8 +98,8 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
 
   // rs1 and rs2 are returned by register file, but updated value may need to be
   // forwarded from later stages.
-  val regfile_rs1_data = if (debug) io.debugIO.get.rs1_value else regfile.io.read(0).data
-  val regfile_rs2_data = if (debug) io.debugIO.get.rs2_value else regfile.io.read(1).data
+  private val regfile_rs1_data = if (debug) io.debugIO.get.rs1_value else regfile.io.read(0).data
+  private val regfile_rs2_data = if (debug) io.debugIO.get.rs2_value else regfile.io.read(1).data
 
   // IF -> ID
   instruction_decode.io.in := if_stage.io.out.fetch

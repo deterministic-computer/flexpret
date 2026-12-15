@@ -264,8 +264,15 @@ object CSRs {
   val fromhost = 0x51f
   val hwlock    = 0x520
 
+  // timing and sleeping instructions
   val compare_du_wu = 0x521
   val compare_ie_ee = 0x522
+
+  // register for inter-connect
+  val grid_mem_location = 0x523
+  val grid_mem_size = 0x524
+  val grid_target_container = 0x525
+  val grid_sync_point = 0x526
 
   val tohost0   = 0x530
   val tohost1   = 0x531 

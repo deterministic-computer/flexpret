@@ -106,6 +106,12 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
   val reg_compare_du_wu = Reg(Vec(conf.threads, UInt(conf.timeBits.W)))
   val reg_compare_ie_ee = Reg(Vec(conf.threads, UInt(conf.timeBits.W)))
 
+  // grid core inter-core communication
+  val reg_grid_mem_location = Reg(Vec(conf.threads, UInt(32.W)))
+  val reg_grid_mem_size = Reg(Vec(conf.threads, UInt(32.W)))
+  val reg_grid_target_container = Reg(Vec(conf.threads, UInt(32.W)))
+  val reg_grid_sync_point = Reg(Vec(conf.threads, UInt(32.W)))
+
   // Denotes whether the `reg_compare_du_wu` is set for DU or WU (or off)
   val reg_compare_du_wu_type = RegInit(VecInit(Seq.fill(conf.threads) { TIMER_OFF }))
 
@@ -194,6 +200,12 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
         reg_compare_ie_ee_type(io.rw.thread) := TIMER_OFF
       }
     }
+    if (true) { // TODO add to config
+      when(compare_addr(CSRs.grid_mem_location)) {
+        reg_grid_mem_location(io.rw.thread) := data_in
+      }
+    }
+
     for (tid <- 0 until conf.threads) {
       when(compare_addr(CSRs.tohost0 + tid)) {
         regs_to_host(tid) := data_in
