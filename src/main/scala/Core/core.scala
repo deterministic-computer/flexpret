@@ -10,7 +10,8 @@ package flexpret.core
 import chisel3._
 import chisel3.util.log2Ceil
 import chisel3.util.MixedVec
-import chisel3.util.experimental.loadMemoryFromFileInline // Load the contents of ISPM from file
+import chisel3.util.experimental.loadMemoryFromFileInline
+import flexpret.core.noc.NoCCoreControl // Load the contents of ISPM from file
 
 // Remove this eventually
 import Core._
@@ -89,6 +90,7 @@ class Core(confIn: FlexpretConfiguration, cfgHash: UInt) extends Module {
 
   val control = Module(new Control())
   val datapath = Module(new Datapath(cfgHash))
+  val noc_core_control = Module(new NoCCoreControl())
   val imem = if (conf.imemConfig.bypass) None else Some(Module(new ISpm()))
   val dmem = Module(new DSpm())
   //val dmem = Module(new DSpm_BRAM())

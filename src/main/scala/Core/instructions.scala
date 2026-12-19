@@ -268,11 +268,20 @@ object CSRs {
   val compare_du_wu = 0x521
   val compare_ie_ee = 0x522
 
-  // register for inter-connect
-  val grid_mem_location = 0x523
-  val grid_mem_size = 0x524
-  val grid_target_container = 0x525
-  val grid_sync_point = 0x526
+  // registers for inter-connect
+
+  // RallyPoint
+  val noc_await_addr = 0x523
+  val noc_signal_addr = 0x524
+
+  // Portals
+  val noc_mem_base_addr = 0x525
+  val noc_mem_size = 0x526
+
+  val noc_send_portal_id = 0x527
+  val noc_receive_portal_id = 0x528
+  // Grid memory location CSR (used by CSR.scala)
+  val grid_mem_location = 0x529
 
   val tohost0   = 0x530
   val tohost1   = 0x531 

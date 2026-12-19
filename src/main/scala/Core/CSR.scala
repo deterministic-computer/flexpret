@@ -629,6 +629,16 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
     }
   }
 
+  if (conf.noc) {
+    when(compare_addr(CSRs.noc_await_addr)) {
+
+    }
+
+    when(compare_addr(CSRs.noc_signal_addr)) {
+
+    }
+  }
+
   io.rw.data_out := data_out
   io.slots := reg_slots
   io.tmodes := reg_tmodes

@@ -51,11 +51,11 @@ case class FlexpretConfiguration(
   println("features: " + features)
   val mt = threads > 1
   val stats = features == "all"
-  val (gpioProtection, memProtection, delayUntil, interruptExpire, externalInterrupt, supportedCauses) =
-    if (features == "min") (false, false, false, false, false, List())
-    else if (features == "ex") (mt, mt, false, false, true, List(0, 2, 3, 6, 8, 9))
-    else if (features == "ti") (mt, mt, true, true, true, List(0, 2, 3, 6, 8, 9))
-    else (mt, mt, true, true, true, List(0, 1, 2, 3, 6, 8, 9, 10, 11))
+  val (gpioProtection, memProtection, delayUntil, interruptExpire, externalInterrupt, noc, supportedCauses) =
+    if (features == "min") (false, false, false, false, false, false, List())
+    else if (features == "ex") (mt, mt, false, false, true, false, List(0, 2, 3, 6, 8, 9))
+    else if (features == "ti") (mt, mt, true, true, true, true, List(0, 2, 3, 6, 8, 9))
+    else (mt, mt, true, true, true, true, List(0, 1, 2, 3, 6, 8, 9, 10, 11))
 
   // Design Space Exploration
   val regBrJmp          = mt && !flex // delay B*, J* 1 cycle to reduce timing path

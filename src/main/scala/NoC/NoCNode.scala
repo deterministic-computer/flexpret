@@ -3,6 +3,7 @@ package flexpret.noc
 import chisel3._
 import chisel3.util._
 import flexpret.core.FlexpretConfiguration
+import flexpret.core.noc.PortalConfig
 
 class WWFACell extends RawModule {
   val io = IO(new Bundle {
@@ -97,15 +98,15 @@ class CoreInterface(val n: Int = 4, val dataWidth: Int = 32) extends Bundle {
   val data_in_valid               = Input(Bool())              // High when core wants to send
   val data_in_request_target_core = Input(UInt(log2Ceil(n).W)) // Binary target ID (0..3)
 
-  val data_in_target_portal       = Input(UInt(14.W))
-  val data_in_portal_offset       = Input(UInt(16.W))
+  val data_in_target_portal       = Input(UInt(PortalConfig.PortalIdWidth.W))
+  val data_in_portal_offset       = Input(UInt(PortalConfig.PortalOffsetWidth.W))
   val data_in                     = Input(UInt(dataWidth.W))
 
   val enable                      = Output(Bool())
   val data_out_present            = Output(Bool())
 
-  val data_out_target_portal      = Output(UInt(14.W))
-  val data_out_portal_offset       = Output(UInt(16.W))
+  val data_out_target_portal      = Output(UInt(PortalConfig.PortalIdWidth.W))
+  val data_out_portal_offset      = Output(UInt(PortalConfig.PortalOffsetWidth.W))
   val data_out                    = Output(UInt(dataWidth.W))
 }
 
