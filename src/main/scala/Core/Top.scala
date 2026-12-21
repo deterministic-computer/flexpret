@@ -20,24 +20,14 @@ abstract class AbstractTop(cfg: FlexpretConfiguration, cfgHash: UInt) extends Mo
     // Connect WB bus to WB UART
     wbBus.io.wbDevices(0) <> wbUart.io.port
 
-    // Single-core top: NoC nodes are not instantiated yet, so tie their inputs idle.
+    // Single-core top: NoC nodes are not instantiated yet, so tie NoC inputs idle.
     for (p <- 0 until 4) {
-        core.io.noc(p).enable                 := false.B
-        core.io.noc(p).data_out_present       := false.B
-        core.io.noc(p).data_out_target_portal := 0.U
-        core.io.noc(p).data_out_portal_offset := 0.U
-        core.io.noc(p).data_out               := 0.U
+      core.io.noc(p).enable                 := false.B
+      core.io.noc(p).data_out_present       := false.B
+      core.io.noc(p).data_out_target_portal := 0.U
+      core.io.noc(p).data_out_portal_offset := 0.U
+      core.io.noc(p).data_out               := 0.U
     }
-    core.io.noc_csr_control.data_in_valid      := false.B
-    core.io.noc_csr_control.data_in_target_dir := 0.U
-    core.io.noc_csr_control.data_in_target_addr := 0.U
-    core.io.noc_csr_control.data_in            := 0.U
-
-    core.io.portal_cfg.valid      := false.B
-    core.io.portal_cfg.invalidate := false.B
-    core.io.portal_cfg.portalId   := 0.U
-    core.io.portal_cfg.baseAddr   := 0.U
-    core.io.portal_cfg.sizeBits   := 0.U
 } 
 
 class VerilatorTopIO(cfg: FlexpretConfiguration) extends Bundle {

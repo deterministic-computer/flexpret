@@ -40,7 +40,8 @@ class NoCCoreControl(
     val coreX: Int = 1,
     val coreY: Int = 1,
     val gridWidth: Int = 3,
-    val gridHeight: Int = 3
+    val gridHeight: Int = 3,
+    val debug: Boolean = false
 )(implicit conf: FlexpretConfiguration) extends Module {
   require(number_neighbor_nocs == 4, "grid routing assumes four adjacent NoC ports per core")
   require(coreX >= 0 && coreX < gridWidth, "coreX must be inside the core grid")
@@ -55,9 +56,11 @@ class NoCCoreControl(
     val csr_control = new CSRControlInput(number_neighbor_cores, data_width, conf.dMemAddrBits)
     // towards the CSR control, but for control (configuring portals) instead of data
     val portal_cfg = new PortalCfgIO(idWidth = PortalConfig.PortalIdWidth, addrWidth = conf.dMemAddrBits)
+    // Debug-only per-RX-port lookup miss indicators; final reporting mechanism is TBD.
+    val portal_miss = if (debug) Some(Output(Vec(number_neighbor_nocs, Bool()))) else None
   })
 
-  // Memory ports are idle until the NoC RX path is wired up.
+  // Keep memory ports idle by default; RX writes override on a successful lookup.
   for (m <- 0 until number_neighbor_nocs) {
     io.memory(m).addr       := 0.U
     io.memory(m).enable     := false.B
@@ -78,10 +81,10 @@ class NoCCoreControl(
 
   lookupTable.io.cfg <> io.portal_cfg
 
-  // RX lookup paths are not wired up yet; keep them idle until the NoC RX path is implemented.
-  for (p <- 0 until number_neighbor_nocs) {
-    lookupTable.io.rxLookup(p).valid    := false.B
-    lookupTable.io.rxLookup(p).portalId := 0.U
+  // Resize an address/offset to the local data-memory address width.
+  def toAddrWidth(value: UInt, targetWidth: Int): UInt = {
+    if (value.getWidth >= targetWidth) value(targetWidth - 1, 0)
+    else value.pad(targetWidth)
   }
 
   // ==========================================================================
@@ -166,29 +169,35 @@ class NoCCoreControl(
 
 
   // ==========================================================================
-  // 2. RX Path: External NoC Node -> Forward Lookup -> Local dmem
+  // 2. RX Path: External NoC Node -> Forward Lookup -> Local Memory
   // ==========================================================================
+  for (i <- 0 until number_neighbor_nocs) {
+    val rxValid = io.noc(i).data_out_present
 
-  /*
-  // Cycle 0: Issue lookup when external NoC delivers a flit to this core.
-  val rxValid = io.noc_node.data_out_present
-  lookupTable.io.rxLookup(0).valid    := rxValid
-  lookupTable.io.rxLookup(0).portalId := io.noc_node.data_out_target_portal
+    // Cycle 0: issue the forward portal lookup using this NoC's dedicated lookup port.
+    lookupTable.io.rxLookup(i).valid    := rxValid
+    lookupTable.io.rxLookup(i).portalId := io.noc(i).data_out_target_portal
 
-  // Register payload and offset by 1 cycle to align with lookup latency.
-  val s1_data   = RegEnable(io.noc_node.data_out, rxValid)
-  val s1_offset = RegEnable(io.noc_node.data_out_portal_offset, rxValid)
+    // Register payload and offset by one cycle to align with lookup latency.
+    val s1_data   = RegEnable(io.noc(i).data_out, rxValid)
+    val s1_offset = RegEnable(io.noc(i).data_out_portal_offset, rxValid)
 
-  // Cycle 1: Write translated address + payload into local memory.
-  io.dmem.driveDefaultsFlipped()
-  io.portal_miss := lookupTable.io.rxLookup(0).validOut && !lookupTable.io.rxLookup(0).hit
+    val rxValidOut = lookupTable.io.rxLookup(i).validOut
+    val rxHit      = lookupTable.io.rxLookup(i).hit
+    if (debug) {
+      io.portal_miss.get(i) := rxValidOut && !rxHit
+    }
 
-  when(lookupTable.io.rxLookup(0).validOut && lookupTable.io.rxLookup(0).hit) {
-    val finalByteAddr = lookupTable.io.rxLookup(0).baseAddr + s1_offset.pad(conf.dMemAddrBits)
-    io.dmem.addr       := finalByteAddr(conf.dMemAddrBits - 1, 2) // Word-aligned address
-    io.dmem.enable     := true.B
-    io.dmem.data_in    := s1_data
-    io.dmem.byte_write := VecInit(Seq.fill(4)(true.B))
+    // Cycle 1: write translated address + payload into the matching local memory port.
+    // Distinct channels target distinct regions by programming-model / compiler guarantee,
+    // so concurrent same-address writes do not need hardware arbitration here.
+    when(rxValidOut && rxHit) {
+      val offset = toAddrWidth(s1_offset, conf.dMemAddrBits)
+      val finalByteAddr = lookupTable.io.rxLookup(i).baseAddr + offset
+      io.memory(i).addr       := finalByteAddr(conf.dMemAddrBits - 1, 2) // word-aligned
+      io.memory(i).enable     := true.B
+      io.memory(i).data_in    := s1_data
+      io.memory(i).byte_write := VecInit(Seq.fill(4)(true.B))
+    }
   }
-  */
 }

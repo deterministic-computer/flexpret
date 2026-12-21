@@ -11,7 +11,7 @@ import chisel3._
 import chisel3.util.log2Ceil
 import chisel3.util.MixedVec
 import chisel3.util.experimental.loadMemoryFromFileInline
-import flexpret.core.noc.{CSRControlInput, NoCCoreControl, PortalCfgIO, PortalConfig}
+import flexpret.core.noc.NoCCoreControl
 import flexpret.noc.CoreInterface
 
 // Remove this eventually
@@ -83,10 +83,8 @@ class CoreIO(implicit val conf: FlexpretConfiguration) extends Bundle {
   val int_exts = Input(Vec(conf.threads, Bool()))
   val imem_store = Output(Bool())
 
-  // NoC interfaces: this core drives data_in_* and receives enable/data_out_*.
+  // NoC interfaces to the four adjacent NoC nodes.
   val noc = Vec(4, Flipped(new CoreInterface()))
-  val noc_csr_control = new CSRControlInput(8, 32, conf.dMemAddrBits)
-  val portal_cfg = new PortalCfgIO(idWidth = PortalConfig.PortalIdWidth, addrWidth = conf.dMemAddrBits)
 }
 
 class Core(
@@ -126,10 +124,20 @@ class Core(
   for (p <- 0 until 4) {
     noc_core_control.io.memory(p) <> dmem.io.noc(p)
   }
-  // External NoC connections and CSR/portal configuration interfaces.
   io.noc <> noc_core_control.io.noc
-  io.noc_csr_control <> noc_core_control.io.csr_control
-  io.portal_cfg <> noc_core_control.io.portal_cfg
+
+  // TODO: connect to CSR control in the EXE stage.
+  noc_core_control.io.csr_control.data_in_valid       := false.B
+  noc_core_control.io.csr_control.data_in_target_dir  := 0.U
+  noc_core_control.io.csr_control.data_in_target_addr := 0.U
+  noc_core_control.io.csr_control.data_in             := 0.U
+
+  // TODO: connect to CSR portal configuration registers.
+  noc_core_control.io.portal_cfg.valid      := false.B
+  noc_core_control.io.portal_cfg.invalidate := false.B
+  noc_core_control.io.portal_cfg.portalId   := 0.U
+  noc_core_control.io.portal_cfg.baseAddr   := 0.U
+  noc_core_control.io.portal_cfg.sizeBits   := 0.U
 
   // external
   io.imem_bus <> (imem match {
