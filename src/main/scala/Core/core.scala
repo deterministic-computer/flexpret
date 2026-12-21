@@ -11,11 +11,12 @@ import chisel3._
 import chisel3.util.log2Ceil
 import chisel3.util.MixedVec
 import chisel3.util.experimental.loadMemoryFromFileInline
-import flexpret.core.noc.NoCCoreControl // Load the contents of ISPM from file
+import flexpret.core.noc.{CSRControlInput, NoCCoreControl, PortalCfgIO, PortalConfig}
+import flexpret.noc.CoreInterface
 
 // Remove this eventually
-import Core._
-import Core.FlexpretConstants._
+import _root_.Core._
+import _root_.Core.FlexpretConstants._
 
 
 class InstMemBusIO(implicit conf: FlexpretConfiguration) extends Bundle {
@@ -81,19 +82,37 @@ class CoreIO(implicit val conf: FlexpretConfiguration) extends Bundle {
   val gpio = new GPIO()
   val int_exts = Input(Vec(conf.threads, Bool()))
   val imem_store = Output(Bool())
+
+  // NoC interfaces: this core drives data_in_* and receives enable/data_out_*.
+  val noc = Vec(4, Flipped(new CoreInterface()))
+  val noc_csr_control = new CSRControlInput(8, 32, conf.dMemAddrBits)
+  val portal_cfg = new PortalCfgIO(idWidth = PortalConfig.PortalIdWidth, addrWidth = conf.dMemAddrBits)
 }
 
-class Core(confIn: FlexpretConfiguration, cfgHash: UInt) extends Module {
+class Core(
+    confIn: FlexpretConfiguration,
+    cfgHash: UInt,
+    coreX: Int = 1,
+    coreY: Int = 1,
+    gridWidth: Int = 3,
+    gridHeight: Int = 3
+) extends Module {
   implicit val conf = confIn
 
   val io = IO(new CoreIO)
 
   val control = Module(new Control())
   val datapath = Module(new Datapath(cfgHash))
-  val noc_core_control = Module(new NoCCoreControl())
   val imem = if (conf.imemConfig.bypass) None else Some(Module(new ISpm()))
-  val dmem = Module(new DSpm())
+  val dmem = Module(new DSpm(numNocPorts = 4))
   //val dmem = Module(new DSpm_BRAM())
+
+  val noc_core_control = Module(new NoCCoreControl(
+    coreX = coreX,
+    coreY = coreY,
+    gridWidth = gridWidth,
+    gridHeight = gridHeight
+  ))
 
   // internal
   datapath.io.control <> control.io
@@ -102,6 +121,15 @@ class Core(confIn: FlexpretConfiguration, cfgHash: UInt) extends Module {
     case _ => io.imem_core.get
   })
   datapath.io.dmem <> dmem.io.core
+
+  // NoC memory ports connect to the extra DSpm ports.
+  for (p <- 0 until 4) {
+    noc_core_control.io.memory(p) <> dmem.io.noc(p)
+  }
+  // External NoC connections and CSR/portal configuration interfaces.
+  io.noc <> noc_core_control.io.noc
+  io.noc_csr_control <> noc_core_control.io.csr_control
+  io.portal_cfg <> noc_core_control.io.portal_cfg
 
   // external
   io.imem_bus <> (imem match {
