@@ -68,7 +68,7 @@ class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
     val gpio  = new GPIO()
     val nocPortalCfg = Decoupled(new PortalConfigCmd(
       PortalConfig.PortalIdWidth,
-      conf.dMemAddrBits,
+      PortalConfig.AddrWidth,
       PortalConfig.SizeBitsWidth,
       3
     ))

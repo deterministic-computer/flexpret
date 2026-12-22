@@ -34,7 +34,7 @@ class NoCCoreControl(
     // unified CSR-facing control interface (portal config + MMIO-compatible writes)
     val csr = new NoCCoreCSRIO(
       PortalConfig.PortalIdWidth,
-      conf.dMemAddrBits,
+      PortalConfig.AddrWidth,
       PortalConfig.SizeBitsWidth,
       3
     )
@@ -62,7 +62,8 @@ class NoCCoreControl(
     numSets           = 128,
     numWays           = 4,
     idWidth           = PortalConfig.PortalIdWidth,
-    addrWidth         = conf.dMemAddrBits,
+    recvAddrWidth     = conf.dMemAddrBits,
+    sendAddrWidth     = PortalConfig.SendPortalAddrBits,
     numLookupPorts    = number_neighbor_nocs,
     maxPortalSizeBits = tableMaxPortalSizeBits,
     targetDirWidth    = 3
@@ -101,7 +102,7 @@ class NoCCoreControl(
   val txIdle :: txIssueRev :: txWaitRev :: txIssueDest :: txWaitDest :: txEnqueue :: Nil = Enum(6)
   val txState = RegInit(txIdle)
 
-  val txReqAddr          = RegInit(0.U(conf.dMemAddrBits.W))
+  val txReqAddr          = RegInit(0.U(PortalConfig.SendPortalAddrBits.W))
   val txReqData          = RegInit(0.U(data_width.W))
   val txResPortalId      = RegInit(0.U(PortalConfig.PortalIdWidth.W))
   val txResOffset        = RegInit(0.U(PortalConfig.PortalOffsetWidth.W))
@@ -123,11 +124,19 @@ class NoCCoreControl(
 
   io.csr.write.ready := txState === txIdle
 
+  val sendWindowBase = PortalConfig.SendPortalBaseAddr.U(32.W)
+  val sendWindowEnd  = PortalConfig.SendPortalEndAddr.U(32.W)
+  val writeInSendWindow =
+    (io.csr.write.bits.addr >= sendWindowBase) &&
+    (io.csr.write.bits.addr < sendWindowEnd)
+
   when(txState === txIdle) {
     when(io.csr.write.valid) {
-      txReqAddr := toAddrWidth(io.csr.write.bits.addr, conf.dMemAddrBits)
-      txReqData := io.csr.write.bits.data
-      txState   := txIssueRev
+      when(writeInSendWindow) {
+        txReqAddr := (io.csr.write.bits.addr - sendWindowBase)(PortalConfig.SendPortalAddrBits - 1, 0)
+        txReqData := io.csr.write.bits.data
+        txState   := txIssueRev
+      }
     }
   }.elsewhen(txState === txIssueRev) {
     portalTables.io.txLookup.valid      := true.B

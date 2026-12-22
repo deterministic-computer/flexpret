@@ -7,7 +7,7 @@ import flexpret.core.MMIOWriteIO
 /** Command used to configure one portal entry (send or receive). */
 class PortalConfigCmd(
     val idWidth: Int = PortalConfig.PortalIdWidth,
-    val addrWidth: Int = 32,
+    val addrWidth: Int = PortalConfig.AddrWidth,
     val sizeBitsWidth: Int = PortalConfig.SizeBitsWidth,
     val dirWidth: Int = 3
 ) extends Bundle {
@@ -26,7 +26,7 @@ class PortalConfigCmd(
   */
 class NoCCoreCSRIO(
     val idWidth: Int = PortalConfig.PortalIdWidth,
-    val addrWidth: Int = 32,
+    val addrWidth: Int = PortalConfig.AddrWidth,
     val sizeBitsWidth: Int = PortalConfig.SizeBitsWidth,
     val dirWidth: Int = 3
 ) extends Bundle {

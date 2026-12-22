@@ -23,7 +23,7 @@ class PortalLookupTablesTest extends AnyFlatSpec with ChiselScalatestTester with
   private def configUpdate(
       c: PortalLookupTables,
       portal: Int,
-      base: Int,
+      base: Long,
       sizeBits: Int,
       isSend: Boolean,
       targetDir: Int = 0,
@@ -33,7 +33,7 @@ class PortalLookupTablesTest extends AnyFlatSpec with ChiselScalatestTester with
     c.io.cfg.bits.isSend.poke(if (isSend) true.B else false.B)
     c.io.cfg.bits.invalidate.poke(if (invalidate) true.B else false.B)
     c.io.cfg.bits.portalId.poke(portal.U)
-    c.io.cfg.bits.baseAddr.poke(base.U)
+    c.io.cfg.bits.baseAddr.poke(base.U(32.W))
     c.io.cfg.bits.sizeBits.poke(sizeBits.U)
     c.io.cfg.bits.targetDir.poke(targetDir.U)
     c.io.cfg.ready.expect(true.B)
@@ -111,6 +111,21 @@ class PortalLookupTablesTest extends AnyFlatSpec with ChiselScalatestTester with
         c.io.rxLookup(p).hit.expect(true.B)
         c.io.rxLookup(p).baseAddr.expect((0x1000 + p * 0x100).U)
       }
+    }
+  }
+
+  it should "use the send-portal window-relative address for high send portals" in {
+    test(new PortalLookupTables(numLookupPorts = NumRxPorts)) { c =>
+      clearLookups(c)
+      configUpdate(c, portal = 0x0009, base = 0x80001000L, sizeBits = 8, isSend = true, targetDir = 3)
+      runTxLookup(c, targetAddr = 0x001044)
+      c.io.txLookup.hit.expect(true.B)
+      c.io.txLookup.portalId.expect(0x0009.U)
+      c.io.txLookup.offset.expect(0x44.U)
+      c.io.txLookup.baseAddr.expect(0x001000.U)
+      runTxDestLookup(c, portal = 0x0009)
+      c.io.txDestLookup.hit.expect(true.B)
+      c.io.txDestLookup.targetDir.expect(3.U)
     }
   }
 

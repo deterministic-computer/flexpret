@@ -29,7 +29,7 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
     val imem_store = Output(Bool())
     val nocPortalCfg = Decoupled(new PortalConfigCmd(
       PortalConfig.PortalIdWidth,
-      conf.dMemAddrBits,
+      PortalConfig.AddrWidth,
       PortalConfig.SizeBitsWidth,
       3
     ))

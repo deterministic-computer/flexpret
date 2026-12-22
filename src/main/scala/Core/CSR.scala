@@ -69,7 +69,7 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
     // portal configuration command stream to the NoC controller
     val noc_portal_cfg = Decoupled(new PortalConfigCmd(
       PortalConfig.PortalIdWidth,
-      conf.dMemAddrBits,
+      PortalConfig.AddrWidth,
       PortalConfig.SizeBitsWidth,
       3
     ))
@@ -633,11 +633,11 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
   // Portal configuration command queue to the NoC. Configuration writes are rare, so a
   // small queue absorbs table-handshake latency while presenting a Decoupled interface.
   val nocCfgQueue = Module(new Queue(
-    new PortalConfigCmd(PortalConfig.PortalIdWidth, conf.dMemAddrBits, PortalConfig.SizeBitsWidth, 3),
+    new PortalConfigCmd(PortalConfig.PortalIdWidth, PortalConfig.AddrWidth, PortalConfig.SizeBitsWidth, 3),
     4
   ))
   val nocCfgEnq = WireDefault(0.U.asTypeOf(
-    new PortalConfigCmd(PortalConfig.PortalIdWidth, conf.dMemAddrBits, PortalConfig.SizeBitsWidth, 3)
+    new PortalConfigCmd(PortalConfig.PortalIdWidth, PortalConfig.AddrWidth, PortalConfig.SizeBitsWidth, 3)
   ))
   val nocCfgEnqValid = WireDefault(false.B)
 
@@ -666,7 +666,27 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
       (sizeBits >= PortalConfig.MinPortalSizeBits.U) && (sizeBits <= maxSizeBits.U)
     val alignMask = (1.U(32.W) << sizeBits) - 1.U
     val baseAligned = (stagedBase & alignMask) === 0.U
-    val validPortalConfig = sizeNonZero && sizeIsPow2 && sizeInRange && baseAligned
+    val base33 = stagedBase.pad(33)
+    val size33 = stagedSize.pad(33)
+    val baseEnd33 = base33 + size33
+
+    val commonValid = sizeNonZero && sizeIsPow2 && sizeInRange && baseAligned
+
+    // Send portals must lie inside the reserved 0x8000_0000 portal window.
+    val sendBase33 = PortalConfig.SendPortalBaseAddr.U(33.W)
+    val sendEnd33  = PortalConfig.SendPortalEndAddr.U(33.W)
+    val sendInWindow =
+      (base33 >= sendBase33) && (baseEnd33 <= sendEnd33)
+
+    // Receive portals must lie inside configured DSPM memory.
+    val dspmBase33 = BigInt(0x20000000L).U(33.W)
+    val dspmEnd33  = (BigInt(0x20000000L) + (BigInt(1) << conf.dMemAddrBits)).U(33.W)
+    val dspmPrefixOk = stagedBase(31, 29) === "b001".U(3.W)
+    val dspmHighOk =
+      if (conf.dMemAddrBits <= 28) stagedBase(28, conf.dMemAddrBits) === 0.U
+      else true.B
+    val recvInDspm =
+      dspmPrefixOk && dspmHighOk && (base33 >= dspmBase33) && (baseEnd33 <= dspmEnd33)
 
     when(write) {
       when(compare_addr(CSRs.noc_mem_base_addr)) {
@@ -679,20 +699,20 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
         target_dir_registers(thread) := data_in(2, 0)
       }
       when(compare_addr(CSRs.noc_send_portal_id)) {
-        nocCfgEnqValid         := validPortalConfig
+        nocCfgEnqValid         := commonValid && sendInWindow
         nocCfgEnq.isSend       := true.B
         nocCfgEnq.invalidate   := false.B
         nocCfgEnq.portalId     := data_in(PortalConfig.PortalIdWidth - 1, 0)
-        nocCfgEnq.baseAddr     := stagedBase(conf.dMemAddrBits - 1, 0)
+        nocCfgEnq.baseAddr     := stagedBase
         nocCfgEnq.sizeBits     := sizeBits.pad(PortalConfig.SizeBitsWidth)
         nocCfgEnq.targetDir    := stagedDir
       }
       when(compare_addr(CSRs.noc_receive_portal_id)) {
-        nocCfgEnqValid         := validPortalConfig
+        nocCfgEnqValid         := commonValid && recvInDspm
         nocCfgEnq.isSend       := false.B
         nocCfgEnq.invalidate   := false.B
         nocCfgEnq.portalId     := data_in(PortalConfig.PortalIdWidth - 1, 0)
-        nocCfgEnq.baseAddr     := stagedBase(conf.dMemAddrBits - 1, 0)
+        nocCfgEnq.baseAddr     := stagedBase
         nocCfgEnq.sizeBits     := sizeBits.pad(PortalConfig.SizeBitsWidth)
         nocCfgEnq.targetDir    := 0.U
       }

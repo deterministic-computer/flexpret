@@ -66,7 +66,8 @@ class PortalLookupTables(
                            val numSets:            Int = 128,
                            val numWays:            Int = 4,
                            val idWidth:            Int = PortalConfig.PortalIdWidth,
-                           val addrWidth:          Int = 32,
+                           val recvAddrWidth:      Int = 32,
+                           val sendAddrWidth:      Int = PortalConfig.SendPortalAddrBits,
                            val numLookupPorts:     Int = 1, // number of RX forward lookup ports
                            val minPortalSizeBits:  Int = PortalConfig.MinPortalSizeBits,
                            val maxPortalSizeBits:  Int = PortalConfig.MaxPortalSizeBits,
@@ -80,17 +81,18 @@ class PortalLookupTables(
   require(maxPortalSizeBits >= minPortalSizeBits, "maxPortalSizeBits must be >= minPortalSizeBits")
   require(maxPortalSizeBits <= PortalConfig.MaxPortalSizeBits,
     s"maxPortalSizeBits must be <= PortalConfig.MaxPortalSizeBits (${PortalConfig.MaxPortalSizeBits})")
-  require(maxPortalSizeBits <= addrWidth, "maxPortalSizeBits must not exceed addrWidth")
+  require(maxPortalSizeBits <= recvAddrWidth, "maxPortalSizeBits must not exceed recvAddrWidth")
+  require(maxPortalSizeBits <= sendAddrWidth, "maxPortalSizeBits must not exceed sendAddrWidth")
 
   val sizeBitsWidth  = PortalConfig.SizeBitsWidth
   val numSizeClasses = maxPortalSizeBits - minPortalSizeBits + 1
 
   val io = IO(new Bundle {
-    val cfg          = Flipped(Decoupled(new PortalConfigCmd(idWidth, addrWidth, sizeBitsWidth, targetDirWidth)))
-    val rxLookup     = Vec(numLookupPorts, new PortalLookupIO(idWidth, addrWidth))
+    val cfg          = Flipped(Decoupled(new PortalConfigCmd(idWidth, PortalConfig.AddrWidth, sizeBitsWidth, targetDirWidth)))
+    val rxLookup     = Vec(numLookupPorts, new PortalLookupIO(idWidth, recvAddrWidth))
     val txLookup     = new PortalReverseLookupIO(
       idWidth,
-      addrWidth,
+      sendAddrWidth,
       sizeBitsWidth,
       PortalConfig.PortalOffsetWidth
     )
@@ -98,11 +100,11 @@ class PortalLookupTables(
     val bucketFull   = Output(Bool())
   })
 
-  // Reverse key is (sizeBits, regionIndex), where regionIndex = addr >> sizeBits.
-  val reverseKeyWidth = sizeBitsWidth + addrWidth
+  // Reverse key is (sizeBits, regionIndex), where regionIndex = sendAddr >> sizeBits.
+  val reverseKeyWidth = sizeBitsWidth + sendAddrWidth
 
   def makeReverseKey(addr: UInt, sizeBits: UInt): UInt = {
-    val region = (addr >> sizeBits).pad(addrWidth)
+    val region = (addr >> sizeBits).pad(sendAddrWidth)
     Cat(sizeBits, region)
   }
 
@@ -110,7 +112,7 @@ class PortalLookupTables(
   // Three reusable lookup tables
   // ==========================================================================
   val receiveTable = Module(new SetAssocLookupTable(
-    gen             = new ReceivePortalData(addrWidth),
+    gen             = new ReceivePortalData(recvAddrWidth),
     numSets         = numSets,
     numWays         = numWays,
     keyWidth        = idWidth,
@@ -138,7 +140,7 @@ class PortalLookupTables(
   // ==========================================================================
   val sIdle :: sRecvCfg :: sSendRev :: sSendDest :: Nil = Enum(4)
   val cfgState = RegInit(sIdle)
-  val cmdReg   = Reg(new PortalConfigCmd(idWidth, addrWidth, sizeBitsWidth, targetDirWidth))
+  val cmdReg   = Reg(new PortalConfigCmd(idWidth, PortalConfig.AddrWidth, sizeBitsWidth, targetDirWidth))
 
   io.cfg.ready := cfgState === sIdle
   io.bucketFull :=
@@ -150,11 +152,11 @@ class PortalLookupTables(
   receiveTable.io.cfg.valid      := false.B
   receiveTable.io.cfg.invalidate := false.B
   receiveTable.io.cfg.key        := cmdReg.portalId
-  receiveTable.io.cfg.value.baseAddr := cmdReg.baseAddr
+  receiveTable.io.cfg.value.baseAddr := cmdReg.baseAddr(recvAddrWidth - 1, 0)
 
   reverseTable.io.cfg.valid      := false.B
   reverseTable.io.cfg.invalidate := false.B
-  reverseTable.io.cfg.key        := makeReverseKey(cmdReg.baseAddr, cmdReg.sizeBits)
+  reverseTable.io.cfg.key        := makeReverseKey(cmdReg.baseAddr(sendAddrWidth - 1, 0), cmdReg.sizeBits)
   reverseTable.io.cfg.value.portalId := cmdReg.portalId
 
   destTable.io.cfg.valid      := false.B
@@ -204,17 +206,17 @@ class PortalLookupTables(
   val s1_txValid = RegNext(io.txLookup.valid, false.B)
   val s1_txAddr  = RegEnable(io.txLookup.targetAddr, io.txLookup.valid)
 
-  val maxAddrValue = (BigInt(1) << addrWidth) - 1
+  val maxAddrValue = (BigInt(1) << sendAddrWidth) - 1
   val classResults = (0 until numSizeClasses).map { p =>
     val k = minPortalSizeBits + p
     val classHit = reverseTable.io.lookup(p).hit
     val portalId = reverseTable.io.lookup(p).value.portalId
 
-    val offsetMask = ((BigInt(1) << k) - 1).U(addrWidth.W)
-    val baseMask   = (maxAddrValue ^ ((BigInt(1) << k) - 1)).U(addrWidth.W)
+    val offsetMask = ((BigInt(1) << k) - 1).U(sendAddrWidth.W)
+    val baseMask   = (maxAddrValue ^ ((BigInt(1) << k) - 1)).U(sendAddrWidth.W)
     val offsetRaw  = s1_txAddr & offsetMask
     val offsetOut =
-      if (addrWidth >= PortalConfig.PortalOffsetWidth) offsetRaw(PortalConfig.PortalOffsetWidth - 1, 0)
+      if (sendAddrWidth >= PortalConfig.PortalOffsetWidth) offsetRaw(PortalConfig.PortalOffsetWidth - 1, 0)
       else offsetRaw.pad(PortalConfig.PortalOffsetWidth)
 
     (classHit, portalId, offsetOut, s1_txAddr & baseMask, k.U(sizeBitsWidth.W))
