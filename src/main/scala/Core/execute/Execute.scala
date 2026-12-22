@@ -182,4 +182,8 @@ class ExecuteStage(confHash: UInt)(implicit conf: FlexpretConfiguration) extends
   io.csr_out.host <> csr.io.host
   io.csr_out.gpio <> csr.io.gpio
 
+  io.csr_out.nocPortalCfg.valid := csr.io.noc_portal_cfg.valid
+  io.csr_out.nocPortalCfg.bits  := csr.io.noc_portal_cfg.bits
+  csr.io.noc_portal_cfg.ready   := io.csr_out.nocPortalCfg.ready
+
 }

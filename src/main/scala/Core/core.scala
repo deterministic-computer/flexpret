@@ -126,18 +126,15 @@ class Core(
   }
   io.noc <> noc_core_control.io.noc
 
-  // TODO: connect to CSR control in the EXE stage.
-  noc_core_control.io.csr_control.data_in_valid       := false.B
-  noc_core_control.io.csr_control.data_in_target_dir  := 0.U
-  noc_core_control.io.csr_control.data_in_target_addr := 0.U
-  noc_core_control.io.csr_control.data_in             := 0.U
+  // Portal configuration commands from CSR in the EXE stage.
+  noc_core_control.io.csr.portalCfg.valid := datapath.io.nocPortalCfg.valid
+  noc_core_control.io.csr.portalCfg.bits  := datapath.io.nocPortalCfg.bits
+  datapath.io.nocPortalCfg.ready          := noc_core_control.io.csr.portalCfg.ready
 
-  // TODO: connect to CSR portal configuration registers.
-  noc_core_control.io.portal_cfg.valid      := false.B
-  noc_core_control.io.portal_cfg.invalidate := false.B
-  noc_core_control.io.portal_cfg.portalId   := 0.U
-  noc_core_control.io.portal_cfg.baseAddr   := 0.U
-  noc_core_control.io.portal_cfg.sizeBits   := 0.U
+  // TODO: runtime write requests will be forwarded from MMIO/load-store later.
+  noc_core_control.io.csr.write.valid     := false.B
+  noc_core_control.io.csr.write.bits.addr := 0.U
+  noc_core_control.io.csr.write.bits.data := 0.U
 
   // external
   io.imem_bus <> (imem match {

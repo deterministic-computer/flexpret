@@ -8,12 +8,14 @@
 package flexpret.core
 
 import chisel3._
-import Core.FlexpretConstants._
+import chisel3.util._
+import _root_.Core.FlexpretConstants._
 import flexpret.core.instruction_decode.InstructionDecode
 import flexpret.core.instruction_fetch.InstructionFetch
 import flexpret.core.execute.ExecuteStage
 import flexpret.core.memory.MemoryStage
 import flexpret.core.writeback.WritebackStage
+import flexpret.core.noc.{PortalConfig, PortalConfigCmd}
 
 class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: FlexpretConfiguration) extends Module {
   val io = IO(new Bundle {
@@ -25,6 +27,12 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
     val gpio = new GPIO()
     val int_exts = Input(Vec(conf.threads, Bool()))
     val imem_store = Output(Bool())
+    val nocPortalCfg = Decoupled(new PortalConfigCmd(
+      PortalConfig.PortalIdWidth,
+      conf.dMemAddrBits,
+      PortalConfig.SizeBitsWidth,
+      3
+    ))
 
     // Debugging-only inputs.
     val debugIO = if (!debug) None else Some(new Bundle {
@@ -166,6 +174,9 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   // Host and GPIO pass-through
   io.host <> execute.io.csr_out.host
   io.gpio <> execute.io.csr_out.gpio
+  io.nocPortalCfg.valid := execute.io.csr_out.nocPortalCfg.valid
+  io.nocPortalCfg.bits  := execute.io.csr_out.nocPortalCfg.bits
+  execute.io.csr_out.nocPortalCfg.ready := io.nocPortalCfg.ready
 
   // ************************************************************
   // Writeback Stage

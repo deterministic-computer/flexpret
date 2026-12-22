@@ -10,9 +10,10 @@ package flexpret.core
 import chisel3._
 import chisel3.util._
 
-import Core.Causes
-import Core.CSRs
-import Core.FlexpretConstants._
+import _root_.Core.Causes
+import _root_.Core.CSRs
+import _root_.Core.FlexpretConstants._
+import flexpret.core.noc.{PortalConfig, PortalConfigCmd}
 
 class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Module {
   val io = IO(new Bundle {
@@ -65,6 +66,13 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
     // interrupts/exceptions
     val int_ext = Output(Bool()) // external interrupt
     val priv_fault = Output(Bool()) // CSR permission
+    // portal configuration command stream to the NoC controller
+    val noc_portal_cfg = Decoupled(new PortalConfigCmd(
+      PortalConfig.PortalIdWidth,
+      conf.dMemAddrBits,
+      PortalConfig.SizeBitsWidth,
+      3
+    ))
   })
 
   // ************************************************************
@@ -107,7 +115,6 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
   val reg_compare_ie_ee = Reg(Vec(conf.threads, UInt(conf.timeBits.W)))
 
   // grid core inter-core communication
-  val reg_grid_mem_location = Reg(Vec(conf.threads, UInt(32.W)))
   val reg_grid_mem_size = Reg(Vec(conf.threads, UInt(32.W)))
   val reg_grid_target_container = Reg(Vec(conf.threads, UInt(32.W)))
   val reg_grid_sync_point = Reg(Vec(conf.threads, UInt(32.W)))
@@ -200,12 +207,6 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
         reg_compare_ie_ee_type(io.rw.thread) := TIMER_OFF
       }
     }
-    if (true) { // TODO add to config
-      when(compare_addr(CSRs.grid_mem_location)) {
-        reg_grid_mem_location(io.rw.thread) := data_in
-      }
-    }
-
     for (tid <- 0 until conf.threads) {
       when(compare_addr(CSRs.tohost0 + tid)) {
         regs_to_host(tid) := data_in
@@ -629,13 +630,79 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
     }
   }
 
-  if (conf.noc) {
-    when(compare_addr(CSRs.noc_await_addr)) {
+  // Portal configuration command queue to the NoC. Configuration writes are rare, so a
+  // small queue absorbs table-handshake latency while presenting a Decoupled interface.
+  val nocCfgQueue = Module(new Queue(
+    new PortalConfigCmd(PortalConfig.PortalIdWidth, conf.dMemAddrBits, PortalConfig.SizeBitsWidth, 3),
+    4
+  ))
+  val nocCfgEnq = WireDefault(0.U.asTypeOf(
+    new PortalConfigCmd(PortalConfig.PortalIdWidth, conf.dMemAddrBits, PortalConfig.SizeBitsWidth, 3)
+  ))
+  val nocCfgEnqValid = WireDefault(false.B)
 
+  nocCfgQueue.io.enq.valid := nocCfgEnqValid
+  nocCfgQueue.io.enq.bits  := nocCfgEnq
+  io.noc_portal_cfg.valid  := nocCfgQueue.io.deq.valid
+  io.noc_portal_cfg.bits   := nocCfgQueue.io.deq.bits
+  nocCfgQueue.io.deq.ready := io.noc_portal_cfg.ready
+
+  if (conf.noc) {
+    val mem_size_registers      = RegInit(VecInit(Seq.fill(conf.threads) { 0.U(32.W) }))
+    val mem_base_addr_registers = RegInit(VecInit(Seq.fill(conf.threads) { 0.U(32.W) }))
+    val target_dir_registers    = RegInit(VecInit(Seq.fill(conf.threads) { 0.U(3.W) }))
+
+    val thread      = io.rw.thread
+    val stagedBase  = mem_base_addr_registers(thread)
+    val stagedSize  = mem_size_registers(thread)
+    val stagedDir   = target_dir_registers(thread)
+
+    // Validate staged size (power of two, within supported portal size range) and alignment.
+    val sizeNonZero = stagedSize =/= 0.U
+    val sizeIsPow2  = (stagedSize & (stagedSize - 1.U)) === 0.U
+    val sizeBits    = PriorityEncoder(VecInit((0 until 32).map(i => stagedSize(i))))
+    val maxSizeBits = math.min(PortalConfig.MaxPortalSizeBits, conf.dMemAddrBits)
+    val sizeInRange =
+      (sizeBits >= PortalConfig.MinPortalSizeBits.U) && (sizeBits <= maxSizeBits.U)
+    val alignMask = (1.U(32.W) << sizeBits) - 1.U
+    val baseAligned = (stagedBase & alignMask) === 0.U
+    val validPortalConfig = sizeNonZero && sizeIsPow2 && sizeInRange && baseAligned
+
+    when(write) {
+      when(compare_addr(CSRs.noc_mem_base_addr)) {
+        mem_base_addr_registers(thread) := data_in
+      }
+      when(compare_addr(CSRs.noc_mem_size)) {
+        mem_size_registers(thread) := data_in
+      }
+      when(compare_addr(CSRs.noc_send_target_dir)) {
+        target_dir_registers(thread) := data_in(2, 0)
+      }
+      when(compare_addr(CSRs.noc_send_portal_id)) {
+        nocCfgEnqValid         := validPortalConfig
+        nocCfgEnq.isSend       := true.B
+        nocCfgEnq.invalidate   := false.B
+        nocCfgEnq.portalId     := data_in(PortalConfig.PortalIdWidth - 1, 0)
+        nocCfgEnq.baseAddr     := stagedBase(conf.dMemAddrBits - 1, 0)
+        nocCfgEnq.sizeBits     := sizeBits.pad(PortalConfig.SizeBitsWidth)
+        nocCfgEnq.targetDir    := stagedDir
+      }
+      when(compare_addr(CSRs.noc_receive_portal_id)) {
+        nocCfgEnqValid         := validPortalConfig
+        nocCfgEnq.isSend       := false.B
+        nocCfgEnq.invalidate   := false.B
+        nocCfgEnq.portalId     := data_in(PortalConfig.PortalIdWidth - 1, 0)
+        nocCfgEnq.baseAddr     := stagedBase(conf.dMemAddrBits - 1, 0)
+        nocCfgEnq.sizeBits     := sizeBits.pad(PortalConfig.SizeBitsWidth)
+        nocCfgEnq.targetDir    := 0.U
+      }
     }
 
-    when(compare_addr(CSRs.noc_signal_addr)) {
-
+    when(write && compare_addr(CSRs.noc_await_addr)) {
+      // implemented later; needs NoC signalling adjustments
+    }
+    when(write && compare_addr(CSRs.noc_signal_addr)) {
+      // implemented later; needs NoC signalling adjustments
     }
   }
 

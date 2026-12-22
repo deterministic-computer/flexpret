@@ -2,37 +2,16 @@ package flexpret.core.noc
 
 import chisel3._
 import chisel3.util._
-import flexpret.core.noc.{CircularBuffer, SetAssocPortalTable}
-import flexpret.core.{DataMemBusIO, FlexpretConfiguration, MemoryInterface}
+import flexpret.core.{FlexpretConfiguration, MemoryInterface}
 import flexpret.noc.CoreInterface
 
-class PortalCfgIO(
-    val idWidth: Int = PortalConfig.PortalIdWidth,
-    val addrWidth: Int = 32
-) extends Bundle {
-  val valid      = Input(Bool())
-  val ready      = Output(Bool())
-  val invalidate = Input(Bool())
-  val portalId   = Input(UInt(idWidth.W))
-  val baseAddr   = Input(UInt(addrWidth.W))
-  val sizeBits   = Input(UInt(PortalConfig.SizeBitsWidth.W))
-  val bucketFull = Output(Bool())
-}
-
-class CSRControlInput(
-    val number_of_neighbor_cores: Int = 8,
-    val dataWidth: Int = 32,
-    val addrWidth: Int = 32
-) extends Bundle {
-  val data_in_valid       = Input(Bool())
-  // 3-bit neighbor direction code: 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SW, 6=W, 7=NW.
-  val data_in_target_dir  = Input(UInt(log2Ceil(number_of_neighbor_cores).W))
-  val data_in_target_addr = Input(UInt(addrWidth.W))
-  val data_in                     = Input(UInt(dataWidth.W))
-
-  val stall_core                  = Output(Bool())
-}
-
+/**
+  * Core-side NoC controller:
+  *   - RX: forward portal lookup (portalId -> baseAddr) and local memory writes.
+  *   - TX: write address -> reverse lookup (portalId, offset) -> destination lookup
+  *         (portalId -> target neighbor direction) -> NoC route resolution -> TX queue.
+  *   - Portal configuration is received through the unified CSR interface.
+  */
 class NoCCoreControl(
     val data_width: Int = 32,
     val number_neighbor_nocs: Int = 4,
@@ -50,12 +29,15 @@ class NoCCoreControl(
   val io = IO(new Bundle {
     // towards the local memory patch (this module drives memory request fields)
     val memory = Vec(number_neighbor_nocs, Flipped(new MemoryInterface()))
-    // towards the noc node (Flipped: this module drives data_in_* and receives enable/data_out_*)
+    // towards the noc node (this module drives data_in_* and receives enable/data_out_*)
     val noc = Vec(number_neighbor_nocs, Flipped(new CoreInterface()))
-    // towards the CSR control inside the exe stage
-    val csr_control = new CSRControlInput(number_neighbor_cores, data_width, conf.dMemAddrBits)
-    // towards the CSR control, but for control (configuring portals) instead of data
-    val portal_cfg = new PortalCfgIO(idWidth = PortalConfig.PortalIdWidth, addrWidth = conf.dMemAddrBits)
+    // unified CSR-facing control interface (portal config + MMIO-compatible writes)
+    val csr = new NoCCoreCSRIO(
+      PortalConfig.PortalIdWidth,
+      conf.dMemAddrBits,
+      PortalConfig.SizeBitsWidth,
+      3
+    )
     // Debug-only per-RX-port lookup miss indicators; final reporting mechanism is TBD.
     val portal_miss = if (debug) Some(Output(Vec(number_neighbor_nocs, Bool()))) else None
   })
@@ -68,27 +50,30 @@ class NoCCoreControl(
     io.memory(m).data_in    := 0.U
   }
 
-  // Worst case: one forward lookup per NoC RX path, plus one reverse lookup from the core TX path.
-  val tableMaxPortalSizeBits = math.min(PortalConfig.MaxPortalSizeBits, conf.dMemAddrBits)
-  val lookupTable = Module(new SetAssocPortalTable(
-    numSets           = 128, // 128 sets x 4 ways = 512 entries
-    numWays           = 4,
-    idWidth           = PortalConfig.PortalIdWidth,
-    addrWidth         = conf.dMemAddrBits,
-    numLookupPorts    = number_neighbor_nocs,
-    maxPortalSizeBits = tableMaxPortalSizeBits
-  ))
-
-  lookupTable.io.cfg <> io.portal_cfg
-
   // Resize an address/offset to the local data-memory address width.
   def toAddrWidth(value: UInt, targetWidth: Int): UInt = {
     if (value.getWidth >= targetWidth) value(targetWidth - 1, 0)
     else value.pad(targetWidth)
   }
 
+  // Worst case: one forward lookup per NoC RX path, plus reverse/destination for core TX.
+  val tableMaxPortalSizeBits = math.min(PortalConfig.MaxPortalSizeBits, conf.dMemAddrBits)
+  val portalTables = Module(new PortalLookupTables(
+    numSets           = 128,
+    numWays           = 4,
+    idWidth           = PortalConfig.PortalIdWidth,
+    addrWidth         = conf.dMemAddrBits,
+    numLookupPorts    = number_neighbor_nocs,
+    maxPortalSizeBits = tableMaxPortalSizeBits,
+    targetDirWidth    = 3
+  ))
+
+  portalTables.io.cfg.valid := io.csr.portalCfg.valid
+  portalTables.io.cfg.bits  := io.csr.portalCfg.bits
+  io.csr.portalCfg.ready    := portalTables.io.cfg.ready
+
   // ==========================================================================
-  // 1. TX Path: Core CSR -> route resolve + reverse lookup -> CircularBuffer -> NoC
+  // 1. TX Path: MMIO-compatible write -> reverse lookup -> dest lookup -> route -> NoC
   // ==========================================================================
   val txBufferDepth = 4 * number_neighbor_nocs
 
@@ -98,10 +83,6 @@ class NoCCoreControl(
     if (((portAvailableMask >> p) & 1) != 0) true.B else false.B
   })
 
-  val routeResolver = Module(new NoCRouteResolver)
-  routeResolver.io.dir           := io.csr_control.data_in_target_dir
-  routeResolver.io.portAvailable := portAvailable.asUInt
-
   class TransmissionJobs extends Bundle {
     val targetLocalId = UInt(2.W) // destination core port inside the selected NoC node
     val viaNoC        = UInt(log2Ceil(number_neighbor_nocs).W)
@@ -110,41 +91,74 @@ class NoCCoreControl(
     val data          = UInt(data_width.W)
   }
 
-  class PendingTx extends Bundle {
-    val targetLocalId = UInt(2.W)
-    val viaNoC        = UInt(log2Ceil(number_neighbor_nocs).W)
-    val routeValid    = Bool()
-    val data          = UInt(data_width.W)
-  }
-
   // The NoC can be busy, so outgoing transactions are queued in the circular buffer.
   val txBuffer = Module(new CircularBuffer(new TransmissionJobs, depth = txBufferDepth))
 
-  // Route resolution and reverse lookup are combinational / one-cycle; register the
-  // accompanying request fields so they align with the lookup result next cycle.
-  val txPendingValid = RegNext(io.csr_control.data_in_valid, false.B)
-  val txPending      = Reg(new PendingTx)
-  when(io.csr_control.data_in_valid) {
-    txPending.viaNoC        := routeResolver.io.viaNoC
-    txPending.targetLocalId := routeResolver.io.targetLocalId
-    txPending.routeValid    := routeResolver.io.routeValid
-    txPending.data          := io.csr_control.data_in
+  val routeResolver = Module(new NoCRouteResolver)
+  routeResolver.io.portAvailable := portAvailable.asUInt
+  routeResolver.io.dir           := portalTables.io.txDestLookup.targetDir
+
+  val txIdle :: txIssueRev :: txWaitRev :: txIssueDest :: txWaitDest :: txEnqueue :: Nil = Enum(6)
+  val txState = RegInit(txIdle)
+
+  val txReqAddr          = RegInit(0.U(conf.dMemAddrBits.W))
+  val txReqData          = RegInit(0.U(data_width.W))
+  val txResPortalId      = RegInit(0.U(PortalConfig.PortalIdWidth.W))
+  val txResOffset        = RegInit(0.U(PortalConfig.PortalOffsetWidth.W))
+  val txResViaNoC        = RegInit(0.U(log2Ceil(number_neighbor_nocs).W))
+  val txResTargetLocalId = RegInit(0.U(2.W))
+
+  // Default lookup/TX queue signals.
+  portalTables.io.txLookup.valid      := false.B
+  portalTables.io.txLookup.targetAddr := txReqAddr
+  portalTables.io.txDestLookup.valid  := false.B
+  portalTables.io.txDestLookup.portalId := txResPortalId
+
+  txBuffer.io.enq.valid             := false.B
+  txBuffer.io.enq.bits.targetLocalId := txResTargetLocalId
+  txBuffer.io.enq.bits.viaNoC        := txResViaNoC
+  txBuffer.io.enq.bits.targetPortal  := txResPortalId
+  txBuffer.io.enq.bits.portalOffset  := txResOffset
+  txBuffer.io.enq.bits.data          := txReqData
+
+  io.csr.write.ready := txState === txIdle
+
+  when(txState === txIdle) {
+    when(io.csr.write.valid) {
+      txReqAddr := toAddrWidth(io.csr.write.bits.addr, conf.dMemAddrBits)
+      txReqData := io.csr.write.bits.data
+      txState   := txIssueRev
+    }
+  }.elsewhen(txState === txIssueRev) {
+    portalTables.io.txLookup.valid      := true.B
+    portalTables.io.txLookup.targetAddr := txReqAddr
+    txState := txWaitRev
+  }.elsewhen(txState === txWaitRev) {
+    when(portalTables.io.txLookup.hit) {
+      txResPortalId := portalTables.io.txLookup.portalId
+      txResOffset   := portalTables.io.txLookup.offset
+      txState       := txIssueDest
+    }.otherwise {
+      txState := txIdle
+    }
+  }.elsewhen(txState === txIssueDest) {
+    portalTables.io.txDestLookup.valid    := true.B
+    portalTables.io.txDestLookup.portalId := txResPortalId
+    txState := txWaitDest
+  }.elsewhen(txState === txWaitDest) {
+    when(portalTables.io.txDestLookup.hit && routeResolver.io.routeValid) {
+      txResViaNoC        := routeResolver.io.viaNoC
+      txResTargetLocalId := routeResolver.io.targetLocalId
+      txState            := txEnqueue
+    }.otherwise {
+      txState := txIdle
+    }
+  }.elsewhen(txState === txEnqueue) {
+    txBuffer.io.enq.valid := true.B
+    when(txBuffer.io.enq.ready) {
+      txState := txIdle
+    }
   }
-
-  lookupTable.io.txLookup.valid      := io.csr_control.data_in_valid
-  lookupTable.io.txLookup.targetAddr := io.csr_control.data_in_target_addr
-
-  val txPendingAccepted = txPendingValid && txPending.routeValid
-  txBuffer.io.enq.valid := txPendingAccepted && lookupTable.io.txLookup.hit
-  txBuffer.io.enq.bits.targetLocalId := txPending.targetLocalId
-  txBuffer.io.enq.bits.viaNoC        := txPending.viaNoC
-  txBuffer.io.enq.bits.targetPortal  := lookupTable.io.txLookup.portalId
-  txBuffer.io.enq.bits.portalOffset  := lookupTable.io.txLookup.offset
-  txBuffer.io.enq.bits.data          := txPending.data
-
-  // Include the in-flight lookup request when deciding whether to stall the core.
-  val effectiveCount = txBuffer.io.count + txPendingValid.asUInt
-  io.csr_control.stall_core := effectiveCount >= (txBufferDepth - 1).U
 
   // Default all NoC outputs to idle; the dequeued job drives the selected NoC port.
   for (n <- 0 until number_neighbor_nocs) {
@@ -167,7 +181,6 @@ class NoCCoreControl(
     txBuffer.io.deq.ready                       := io.noc(via_noc).enable
   }
 
-
   // ==========================================================================
   // 2. RX Path: External NoC Node -> Forward Lookup -> Local Memory
   // ==========================================================================
@@ -175,15 +188,15 @@ class NoCCoreControl(
     val rxValid = io.noc(i).data_out_present
 
     // Cycle 0: issue the forward portal lookup using this NoC's dedicated lookup port.
-    lookupTable.io.rxLookup(i).valid    := rxValid
-    lookupTable.io.rxLookup(i).portalId := io.noc(i).data_out_target_portal
+    portalTables.io.rxLookup(i).valid    := rxValid
+    portalTables.io.rxLookup(i).portalId := io.noc(i).data_out_target_portal
 
     // Register payload and offset by one cycle to align with lookup latency.
     val s1_data   = RegEnable(io.noc(i).data_out, rxValid)
     val s1_offset = RegEnable(io.noc(i).data_out_portal_offset, rxValid)
 
-    val rxValidOut = lookupTable.io.rxLookup(i).validOut
-    val rxHit      = lookupTable.io.rxLookup(i).hit
+    val rxValidOut = portalTables.io.rxLookup(i).validOut
+    val rxHit      = portalTables.io.rxLookup(i).hit
     if (debug) {
       io.portal_miss.get(i) := rxValidOut && !rxHit
     }
@@ -193,7 +206,7 @@ class NoCCoreControl(
     // so concurrent same-address writes do not need hardware arbitration here.
     when(rxValidOut && rxHit) {
       val offset = toAddrWidth(s1_offset, conf.dMemAddrBits)
-      val finalByteAddr = lookupTable.io.rxLookup(i).baseAddr + offset
+      val finalByteAddr = portalTables.io.rxLookup(i).baseAddr + offset
       io.memory(i).addr       := finalByteAddr(conf.dMemAddrBits - 1, 2) // word-aligned
       io.memory(i).enable     := true.B
       io.memory(i).data_in    := s1_data

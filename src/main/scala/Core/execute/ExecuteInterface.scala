@@ -2,8 +2,10 @@
 package flexpret.core.execute
 
 import chisel3._
-import Core.FlexpretConstants.{REG_ADDR_BITS, CAUSE_WI, BR_WI, CSR_WI, EXE_RD_WI, MEM_WI, MUL_WI, SLOT_WI, TMODE_WI}
+import chisel3.util._
+import _root_.Core.FlexpretConstants.{REG_ADDR_BITS, CAUSE_WI, BR_WI, CSR_WI, EXE_RD_WI, MEM_WI, MUL_WI, SLOT_WI, TMODE_WI}
 import flexpret.core.{FlexpretConfiguration, HostIO, GPIO, ALUTypes, DataMemCoreIO, InstMemCoreIO, BusIO}
+import flexpret.core.noc.{PortalConfig, PortalConfigCmd}
 
 /** Complete I/O for the Execute stage */
 class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
@@ -64,6 +66,12 @@ class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
     val evecs = Output(Vec(conf.threads, UInt(32.W)))
     val host  = new HostIO()
     val gpio  = new GPIO()
+    val nocPortalCfg = Decoupled(new PortalConfigCmd(
+      PortalConfig.PortalIdWidth,
+      conf.dMemAddrBits,
+      PortalConfig.SizeBitsWidth,
+      3
+    ))
   }
   val csr_out = new CsrOutBundle
 

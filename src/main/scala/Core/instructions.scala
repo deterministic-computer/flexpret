@@ -278,10 +278,9 @@ object CSRs {
   val noc_mem_base_addr = 0x525
   val noc_mem_size = 0x526
 
-  val noc_send_portal_id = 0x527
-  val noc_receive_portal_id = 0x528
-  // Grid memory location CSR (used by CSR.scala)
-  val grid_mem_location = 0x529
+  val noc_send_target_dir = 0x527   // target neighbor direction for send portals
+  val noc_send_portal_id = 0x528    // commit a send portal
+  val noc_receive_portal_id = 0x529 // commit a receive portal
 
   val tohost0   = 0x530
   val tohost1   = 0x531 
