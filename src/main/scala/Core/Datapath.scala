@@ -15,7 +15,7 @@ import flexpret.core.instruction_fetch.InstructionFetch
 import flexpret.core.execute.ExecuteStage
 import flexpret.core.memory.MemoryStage
 import flexpret.core.writeback.WritebackStage
-import flexpret.core.noc.{PortalConfig, PortalConfigCmd}
+import flexpret.core.noc.{PortalConfig, PortalConfigCmd, NocWriteRequest}
 
 class Datapath(
     confHash: UInt,
@@ -38,6 +38,8 @@ class Datapath(
       PortalConfig.SizeBitsWidth,
       3
     ))
+    val nocWrite = Decoupled(new NocWriteRequest(conf.threadBits, 32, 32))
+    val nocBlocked = Input(Vec(conf.threads, Bool()))
 
     // Debugging-only inputs.
     val debugIO = if (!debug) None else Some(new Bundle {
@@ -182,6 +184,12 @@ class Datapath(
   io.nocPortalCfg.valid := execute.io.csr_out.nocPortalCfg.valid
   io.nocPortalCfg.bits  := execute.io.csr_out.nocPortalCfg.bits
   execute.io.csr_out.nocPortalCfg.ready := io.nocPortalCfg.ready
+
+  io.nocWrite.valid := execute.io.nocWrite.valid
+  io.nocWrite.bits  := execute.io.nocWrite.bits
+  execute.io.nocWrite.ready := io.nocWrite.ready
+
+  io.control.nocBlocked := io.nocBlocked
 
   // ************************************************************
   // Writeback Stage

@@ -6,6 +6,7 @@ import Core.LoadStore
 import chisel3.util.MuxLookup
 import chisel3._
 import flexpret.core.{ALU, CSR, FlexpretConfiguration, Multiplier}
+import flexpret.core.noc.PortalConfig
 
 class ExecuteStage(
     confHash: UInt,
@@ -189,5 +190,20 @@ class ExecuteStage(
   io.csr_out.nocPortalCfg.valid := csr.io.noc_portal_cfg.valid
   io.csr_out.nocPortalCfg.bits  := csr.io.noc_portal_cfg.bits
   csr.io.noc_portal_cfg.ready   := io.csr_out.nocPortalCfg.ready
+
+  // Forward committed stores in the reserved send-portal window to the NoC controller.
+  val sendWindowStart = PortalConfig.SendPortalBaseAddr.U(32.W)
+  val sendWindowEnd   = PortalConfig.SendPortalEndAddr.U(32.W)
+  val inSendPortalWindow =
+    (exe_address >= sendWindowStart) && (exe_address < sendWindowEnd)
+
+  io.nocWrite.valid :=
+    io.ctrl_in.exe_valid &&
+    io.ctrl_in.exe_store &&
+    !io.ctrl_in.exe_kill &&
+    inSendPortalWindow
+  io.nocWrite.bits.threadId := exe_reg_tid
+  io.nocWrite.bits.addr     := exe_address
+  io.nocWrite.bits.data     := exe_reg_rs2_data
 
 }

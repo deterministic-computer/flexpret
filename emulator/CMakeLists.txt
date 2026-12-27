@@ -35,7 +35,7 @@ set(GRID_EMULATOR_SOURCES
 )
 
 add_custom_command(
-  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/fp-emu-grid"
+  OUTPUT "${CMAKE_BINARY_DIR}/emulator-grid/fp-emu-grid"
   COMMAND bash
     "$ENV{FP_PATH}/cmake/utils/bash/build_fp_emu_grid.sh"
     "${CRC32_HASH}"
@@ -43,13 +43,14 @@ add_custom_command(
   WORKING_DIRECTORY
     ${PROJECT_SOURCE_DIR}
   BYPRODUCTS
-    "${CMAKE_CURRENT_BINARY_DIR}/emulator-grid/GridVerilatorTop.sv"
-    "${CMAKE_CURRENT_BINARY_DIR}/emulator-grid/DualPortBram.v"
-    "${CMAKE_CURRENT_BINARY_DIR}/emulator-grid/obj_dir"
+    "${CMAKE_BINARY_DIR}/emulator-grid/GridVerilatorTop.sv"
+    "${CMAKE_BINARY_DIR}/emulator-grid/DualPortBram.v"
+    "${CMAKE_BINARY_DIR}/emulator-grid/obj_dir"
   DEPENDS
     ${SCALA_SOURCES}
+    ${GRID_EMULATOR_SOURCES}
   VERBATIM
 )
-add_custom_target(grid_emulator DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/fp-emu-grid")
+add_custom_target(grid_emulator DEPENDS "${CMAKE_BINARY_DIR}/emulator-grid/fp-emu-grid")
 
 add_subdirectory(clients)

@@ -5,7 +5,7 @@ import chisel3._
 import chisel3.util._
 import _root_.Core.FlexpretConstants.{REG_ADDR_BITS, CAUSE_WI, BR_WI, CSR_WI, EXE_RD_WI, MEM_WI, MUL_WI, SLOT_WI, TMODE_WI}
 import flexpret.core.{FlexpretConfiguration, HostIO, GPIO, ALUTypes, DataMemCoreIO, InstMemCoreIO, BusIO}
-import flexpret.core.noc.{PortalConfig, PortalConfigCmd}
+import flexpret.core.noc.{PortalConfig, PortalConfigCmd, NocWriteRequest}
 
 /** Complete I/O for the Execute stage */
 class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
@@ -80,6 +80,9 @@ class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
   val imem = Flipped(new InstMemCoreIO())
   val bus  = Flipped(new BusIO())
   val int_exts = Input(Vec(conf.threads, Bool()))
+
+  /** Stores in the reserved send-portal window forwarded to the NoC controller. */
+  val nocWrite = Decoupled(new NocWriteRequest(conf.threadBits, 32, 32))
 
   /** Debug output – ALU result */
   val debug_alu_result = Output(UInt(32.W))

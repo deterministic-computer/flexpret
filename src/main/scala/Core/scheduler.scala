@@ -46,11 +46,15 @@ class Scheduler(implicit conf: FlexpretConfiguration) extends Module
   val io = IO(new Bundle {
     val slots = Input(Vec(8, UInt(SLOT_WI.W)))
     val thread_modes = Input(Vec(conf.threads, UInt(TMODE_WI.W)))
+    val thread_blocked = Input(Vec(conf.threads, Bool()))
     val thread = Output(UInt(conf.threadBits.W))
     val valid = Output(Bool())
   })
 
-  def threadActive(i: UInt): Bool = { (io.thread_modes(i) === TMODE_HA) || (io.thread_modes(i) === TMODE_SA) }
+  def threadActive(i: UInt): Bool = {
+    ((io.thread_modes(i) === TMODE_HA) || (io.thread_modes(i) === TMODE_SA)) &&
+      !io.thread_blocked(i)
+  }
 
   if(conf.threads == 1) {
     io.thread := 0.U
@@ -73,7 +77,9 @@ class Scheduler(implicit conf: FlexpretConfiguration) extends Module
     
     // Find next SRRT that is active.
     val threadModeOH = RegInit(VecInit(Seq.fill(conf.threads){false.B}))
-    val threadModeRequest = io.thread_modes.map(i => i === TMODE_SA)
+    val threadModeRequest = (0 until conf.threads).map(i =>
+      (io.thread_modes(i) === TMODE_SA) && !io.thread_blocked(i)
+    )
     val threadModeGrantOH = RRArbiterMaskMethod(threadModeRequest, threadModeOH)
     val threadModeGrantValid = threadModeGrantOH.foldLeft(false.B)(_ || _)
     val threadSelected = OHToUInt(threadModeGrantOH)

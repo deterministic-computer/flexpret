@@ -16,6 +16,7 @@ import flexpret.core.BusIO
 import flexpret.core.DataMemCoreIO
 import flexpret.core.InstMemCoreIO
 import flexpret.core.FlexpretConfiguration
+import flexpret.core.noc.PortalConfig
 
 // Use byte address within word (lowest 2 bits) and type of load to correctly
 // format loaded data.
@@ -118,6 +119,9 @@ class LoadStore(implicit val conf: FlexpretConfiguration) extends Module
   val dmem_op = io.addr(31, 32-ADDR_DSPM_BITS) === ADDR_DSPM_VAL
   val imem_op = io.addr(31, 32-ADDR_ISPM_BITS) === ADDR_ISPM_VAL
   val bus_op  = io.addr(31, 32-ADDR_BUS_BITS)  === ADDR_BUS_VAL
+  val portal_op =
+    (io.addr >= PortalConfig.SendPortalBaseAddr.U(32.W)) &&
+    (io.addr < PortalConfig.SendPortalEndAddr.U(32.W))
   // Check if address overflows size
   // spike val bad_address = false.B
   val bad_address = (
@@ -137,7 +141,7 @@ class LoadStore(implicit val conf: FlexpretConfiguration) extends Module
     val imem_permission = ((imem_region_mode === MEMP_SH) || (imem_region_mode(conf.threadBits-1,0) === io.thread)) && (imem_region_mode =/= MEMP_RO)
     val dmem_permission = ((dmem_region_mode === MEMP_SH) || (dmem_region_mode(conf.threadBits-1,0) === io.thread)) && (dmem_region_mode =/= MEMP_RO)
     // check for exception
-    permission := (dmem_op && dmem_permission) || (imem_op && imem_permission) || bus_op
+    permission := (dmem_op && dmem_permission) || (imem_op && imem_permission) || bus_op || portal_op
   } else {
     permission := true.B
   }

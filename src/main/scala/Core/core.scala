@@ -11,7 +11,7 @@ import chisel3._
 import chisel3.util.log2Ceil
 import chisel3.util.MixedVec
 import chisel3.util.experimental.loadMemoryFromFileInline
-import flexpret.core.noc.NoCCoreControl
+import flexpret.core.noc.{NoCCoreControl, NocWriteForwarder}
 import flexpret.noc.CoreInterface
 
 // Remove this eventually
@@ -135,10 +135,18 @@ class Core(
   noc_core_control.io.csr.portalCfg.bits  := datapath.io.nocPortalCfg.bits
   datapath.io.nocPortalCfg.ready          := noc_core_control.io.csr.portalCfg.ready
 
-  // TODO: runtime write requests will be forwarded from MMIO/load-store later.
-  noc_core_control.io.csr.write.valid     := false.B
-  noc_core_control.io.csr.write.bits.addr := 0.U
-  noc_core_control.io.csr.write.bits.data := 0.U
+  // Thread-aware write forwarder between Execute and the NoC controller.
+  val nocWriteForwarder = Module(new NocWriteForwarder(conf.threads, conf.threadBits, 32, 32))
+
+  nocWriteForwarder.io.req.valid := datapath.io.nocWrite.valid
+  nocWriteForwarder.io.req.bits  := datapath.io.nocWrite.bits
+  datapath.io.nocWrite.ready     := nocWriteForwarder.io.req.ready
+
+  datapath.io.nocBlocked := nocWriteForwarder.io.blockedThreads
+
+  noc_core_control.io.csr.write.valid := nocWriteForwarder.io.out.valid
+  noc_core_control.io.csr.write.bits  := nocWriteForwarder.io.out.bits
+  nocWriteForwarder.io.out.ready      := noc_core_control.io.csr.write.ready
 
   // external
   io.imem_bus <> (imem match {

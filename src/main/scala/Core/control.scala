@@ -14,13 +14,13 @@ import chisel3.util.BitPat
 import ALUBitPats._
 
 // Remove this eventually
-import Core.Causes
-import Core.DecodeLogic
-import Core.Scheduler
-import Core.FlexpretConstants._
-import Core.Instructions._
+import _root_.Core.Causes
+import _root_.Core.DecodeLogic
+import _root_.Core.Scheduler
+import _root_.Core.FlexpretConstants._
+import _root_.Core.Instructions._
 
-import Core.CSRs
+import _root_.Core.CSRs
 
 import scala.language.implicitConversions
 import flexpret.util.uintToBitPatObject._
@@ -114,6 +114,9 @@ class ControlDatapathIO(implicit val conf: FlexpretConfiguration) extends Bundle
     val slots  = Input(Vec(8, UInt(SLOT_WI.W)))
     val tmodes = Input(Vec(conf.threads, UInt(TMODE_WI.W)))
   }
+
+  // Threads with a blocked/queued NoC portal store are skipped by the scheduler.
+  val nocBlocked = Input(Vec(conf.threads, Bool()))
 }
 
 class Control(implicit val conf: FlexpretConfiguration) extends Module
@@ -297,6 +300,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val scheduler = Module(new Scheduler())
   scheduler.io.slots := io.csr_in.slots
   scheduler.io.thread_modes := io.csr_in.tmodes
+  scheduler.io.thread_blocked := io.nocBlocked
   if(!conf.regSchedule) {
     next_tid := scheduler.io.thread
     next_valid := scheduler.io.valid
