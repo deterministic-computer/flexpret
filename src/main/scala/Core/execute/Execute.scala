@@ -7,12 +7,16 @@ import chisel3.util.MuxLookup
 import chisel3._
 import flexpret.core.{ALU, CSR, FlexpretConfiguration, Multiplier}
 
-class ExecuteStage(confHash: UInt)(implicit conf: FlexpretConfiguration) extends Module {
+class ExecuteStage(
+    confHash: UInt,
+    val gridWidth: Int = 2,
+    val gridHeight: Int = 2
+)(implicit conf: FlexpretConfiguration) extends Module {
   val io = IO(new ExecuteStageIO())
 
   val alu = Module(new ALU)
   val loadstore = Module(new LoadStore())
-  val csr = Module(new CSR(confHash, conf))
+  val csr = Module(new CSR(confHash, conf, gridWidth, gridHeight))
 
   // execute stage input registers
   val exe_reg_inst = RegNext(io.in.ex.dec_inst)

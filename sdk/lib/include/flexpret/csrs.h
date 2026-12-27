@@ -7,7 +7,6 @@
 #define CSR_EVEC        0x508 
 #define CSR_CAUSE       0x509 
 #define CSR_STATUS      0x50a
-#define CSR_COREID      0x510
 #define CSR_TMODES      0x504
 
 #define CSR_HARTID      0x50b
@@ -19,6 +18,17 @@
 #define CSR_HWLOCK      0x520
 #define CSR_COMPARE_DU_WU 0x521
 #define CSR_COMPARE_IE_EE 0x522
+
+/* Multi-core / portal CSRs */
+#define CSR_NOC_AWAIT           0x523
+#define CSR_NOC_SIGNAL          0x524
+#define CSR_NOC_PORTAL_BASE     0x525
+#define CSR_NOC_PORTAL_SIZE     0x526
+#define CSR_NOC_SEND_PORTAL_ID  0x527
+#define CSR_NOC_RECV_PORTAL_ID  0x528
+#define CSR_COREID              0x529
+#define CSR_NOC_CAPA            0x52A
+#define CSR_GRID_SIZE           0x52B
 
 #define CSR_CYCLE       0xc00
 #define CSR_TIME        0xc01
@@ -102,7 +112,11 @@
 
 #endif
 
-#define read_coreid() read_csr(CSR_COREID)
+#define read_coreid() ((uint32_t) read_csr(CSR_COREID))
+
+#define read_noc_capa() ((uint32_t) read_csr(CSR_NOC_CAPA))
+
+#define read_grid_size() ((uint32_t) read_csr(CSR_GRID_SIZE))
 
 #define read_hartid() (uint32_t) read_csr(CSR_HARTID)
 

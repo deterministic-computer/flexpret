@@ -6,8 +6,10 @@
 // For FP_THREADS macro
 #include "../build/hwconfig.h"
 
-// For THREAD_ARRAY_INTIALIZER macro
-#include "../sdk/lib/include/flexpret/types.h"
+#ifndef FP_GRID_CORES
+#define FP_GRID_CORES 1
+#endif
+#define FP_PRINT_SLOTS (FP_THREADS * FP_GRID_CORES)
 
 /**
  * The finite state machine (fsm) is designed with three states: EXPECT_DELIM, 
@@ -43,15 +45,15 @@ enum state {
     EXPECT_DATA,
 };
 
-static enum state state[FP_THREADS];
-static enum state next_state[FP_THREADS];
+static enum state state[FP_PRINT_SLOTS];
+static enum state next_state[FP_PRINT_SLOTS];
 
-static int fd[FP_THREADS];
-static int nbytes_received[FP_THREADS];
-static char buffer[FP_THREADS][512];
+static int fd[FP_PRINT_SLOTS];
+static int nbytes_received[FP_PRINT_SLOTS];
+static char buffer[FP_PRINT_SLOTS][512];
 
 void printf_init(void) {
-    for (int i = 0; i < FP_THREADS; i++) {
+    for (int i = 0; i < FP_PRINT_SLOTS; i++) {
         state[i] = EXPECT_DELIM;
         next_state[i] = EXPECT_FD;
         fd[i] = 0;
@@ -100,7 +102,7 @@ void printf_fsm(const int tid, const uint32_t reg) {
                 );
                 nbytes_received[tid] = 0;
                 next_state[tid] = EXPECT_FD;
-#if FP_THREADS > 1
+#if FP_PRINT_SLOTS > 1
                 printf("[%i]: %s", tid, buffer[tid]);
 #else
                 // Thread id just becomes noise in this case
@@ -123,11 +125,11 @@ void printf_fsm(const int tid, const uint32_t reg) {
 }
 
 void print_int_fsm(const int tid, const uint32_t reg) {
-    static bool got_delim[FP_THREADS] = THREAD_ARRAY_INITIALIZER(false);
+    static bool got_delim[FP_PRINT_SLOTS] = {};
     
     if (got_delim[tid] && reg != 0xbaaabaaa) {
         got_delim[tid] = false;
-#if FP_THREADS > 1
+#if FP_PRINT_SLOTS > 1
         printf("[%i]: %i\n", tid, reg);
 #else
         // Thread id just becomes noise in this case

@@ -17,7 +17,12 @@ import flexpret.core.memory.MemoryStage
 import flexpret.core.writeback.WritebackStage
 import flexpret.core.noc.{PortalConfig, PortalConfigCmd}
 
-class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: FlexpretConfiguration) extends Module {
+class Datapath(
+    confHash: UInt,
+    val debug: Boolean = false,
+    val gridWidth: Int = 2,
+    val gridHeight: Int = 2
+)(implicit conf: FlexpretConfiguration) extends Module {
   val io = IO(new Bundle {
     val control = Flipped(new ControlDatapathIO())
     val imem = Flipped(new InstMemCoreIO())
@@ -56,7 +61,7 @@ class Datapath(confHash: UInt, val debug: Boolean = false)(implicit conf: Flexpr
   val regfile = Module(RegisterFile(readPorts = 2, writePorts = 1))
   val if_stage = Module(new InstructionFetch())
   val instruction_decode = Module(new InstructionDecode())
-  val execute = Module(new ExecuteStage(confHash))
+  val execute = Module(new ExecuteStage(confHash, gridWidth, gridHeight))
   val memory = Module(new MemoryStage())
   val writeback = Module(new WritebackStage())
 

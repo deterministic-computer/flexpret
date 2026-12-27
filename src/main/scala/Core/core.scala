@@ -100,7 +100,11 @@ class Core(
   val io = IO(new CoreIO)
 
   val control = Module(new Control())
-  val datapath = Module(new Datapath(cfgHash))
+  val datapath = Module(new Datapath(
+    confHash = cfgHash,
+    gridWidth = gridWidth,
+    gridHeight = gridHeight
+  ))
   val imem = if (conf.imemConfig.bypass) None else Some(Module(new ISpm()))
   val dmem = Module(new DSpm(numNocPorts = 4))
   //val dmem = Module(new DSpm_BRAM())

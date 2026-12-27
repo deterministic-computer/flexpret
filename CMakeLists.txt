@@ -95,6 +95,7 @@ set(SCALA_SOURCES
   "Core/Datapath"
   "Core/decode"
   "Core/dspm"
+  "Core/GridTop"
   "Core/instructions"
   "Core/ispm"
   "Core/loadstore"

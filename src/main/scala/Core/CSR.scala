@@ -15,7 +15,12 @@ import _root_.Core.CSRs
 import _root_.Core.FlexpretConstants._
 import flexpret.core.noc.{PortalConfig, PortalConfigCmd}
 
-class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Module {
+class CSR(
+    confHash: UInt,
+    implicit val conf: FlexpretConfiguration,
+    val gridWidth: Int = 2,
+    val gridHeight: Int = 2
+) extends Module {
   val io = IO(new Bundle {
     val rw = new Bundle {
       val addr = Input(UInt(12.W))
@@ -349,6 +354,21 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
     data_out := conf.coreId.U
   }
 
+  when(compare_addr(CSRs.noc_capa)) {
+    data_out := Cat(
+      0.U(16.W),
+      PortalConfig.NocCapabilities.U(8.W),
+      PortalConfig.NocVersion.U(8.W)
+    )
+  }
+
+  when(compare_addr(CSRs.grid_size)) {
+    data_out := Cat(
+      gridWidth.U(PortalConfig.GridDimWidth.W),
+      gridHeight.U(PortalConfig.GridDimWidth.W)
+    )
+  }
+
   when(compare_addr(CSRs.confHash)) {
     data_out := confHash
   }
@@ -650,12 +670,10 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
   if (conf.noc) {
     val mem_size_registers      = RegInit(VecInit(Seq.fill(conf.threads) { 0.U(32.W) }))
     val mem_base_addr_registers = RegInit(VecInit(Seq.fill(conf.threads) { 0.U(32.W) }))
-    val target_dir_registers    = RegInit(VecInit(Seq.fill(conf.threads) { 0.U(3.W) }))
 
     val thread      = io.rw.thread
     val stagedBase  = mem_base_addr_registers(thread)
     val stagedSize  = mem_size_registers(thread)
-    val stagedDir   = target_dir_registers(thread)
 
     // Validate staged size (power of two, within supported portal size range) and alignment.
     val sizeNonZero = stagedSize =/= 0.U
@@ -695,20 +713,20 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
       when(compare_addr(CSRs.noc_mem_size)) {
         mem_size_registers(thread) := data_in
       }
-      when(compare_addr(CSRs.noc_send_target_dir)) {
-        target_dir_registers(thread) := data_in(2, 0)
-      }
       when(compare_addr(CSRs.noc_send_portal_id)) {
+        // Send portal word: [31:29] sender-local target direction, [28:0] portal ID.
         nocCfgEnqValid         := commonValid && sendInWindow
         nocCfgEnq.isSend       := true.B
         nocCfgEnq.invalidate   := false.B
         nocCfgEnq.portalId     := data_in(PortalConfig.PortalIdWidth - 1, 0)
         nocCfgEnq.baseAddr     := stagedBase
         nocCfgEnq.sizeBits     := sizeBits.pad(PortalConfig.SizeBitsWidth)
-        nocCfgEnq.targetDir    := stagedDir
+        nocCfgEnq.targetDir    := data_in(31, 32 - PortalConfig.DirectionWidth)
       }
       when(compare_addr(CSRs.noc_receive_portal_id)) {
-        nocCfgEnqValid         := commonValid && recvInDspm
+        // Receive portal word: [31:29] reserved must be zero, [28:0] portal ID.
+        val reservedZero = data_in(31, 32 - PortalConfig.DirectionWidth) === 0.U
+        nocCfgEnqValid         := commonValid && recvInDspm && reservedZero
         nocCfgEnq.isSend       := false.B
         nocCfgEnq.invalidate   := false.B
         nocCfgEnq.portalId     := data_in(PortalConfig.PortalIdWidth - 1, 0)
@@ -719,10 +737,10 @@ class CSR(confHash: UInt, implicit val conf: FlexpretConfiguration) extends Modu
     }
 
     when(write && compare_addr(CSRs.noc_await_addr)) {
-      // implemented later; needs NoC signalling adjustments
+      // TODO: await rallypoint: [31:29] reserved zero, [28:0] rallypoint ID
     }
     when(write && compare_addr(CSRs.noc_signal_addr)) {
-      // implemented later; needs NoC signalling adjustments
+      // TODO: signal rallypoint: [31:29] direction, [28:0] rallypoint ID
     }
   }
 

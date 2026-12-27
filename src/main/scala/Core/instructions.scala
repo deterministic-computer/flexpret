@@ -258,7 +258,6 @@ object CSRs {
   val fatc      = 0x50d
   val send_ipi  = 0x50e
   val clear_ipi = 0x50f
-  val core_id = 0x510
   val mepc       = 0x511
   val reset = 0x51d
   val fromhost = 0x51f
@@ -270,17 +269,20 @@ object CSRs {
 
   // registers for inter-connect
 
-  // RallyPoint
-  val noc_await_addr = 0x523
-  val noc_signal_addr = 0x524
+  // Rallypoint / portal / multi-core control registers
+  val noc_await_addr = 0x523        // [31:29] reserved, [28:0] rallypoint ID
+  val noc_signal_addr = 0x524       // [31:29] direction, [28:0] rallypoint ID
 
   // Portals
   val noc_mem_base_addr = 0x525
   val noc_mem_size = 0x526
+  val noc_send_portal_id = 0x527    // [31:29] direction, [28:0] portal ID
+  val noc_receive_portal_id = 0x528 // [31:29] reserved, [28:0] portal ID
 
-  val noc_send_target_dir = 0x527   // target neighbor direction for send portals
-  val noc_send_portal_id = 0x528    // commit a send portal
-  val noc_receive_portal_id = 0x529 // commit a receive portal
+  // Multi-core discovery
+  val core_id = 0x529               // linear core ID = y * grid_width + x
+  val noc_capa = 0x52A              // [7:0] version, [15:8] capabilities
+  val grid_size = 0x52B             // [31:16] grid width, [15:0] grid height
 
   val tohost0   = 0x530
   val tohost1   = 0x531 
