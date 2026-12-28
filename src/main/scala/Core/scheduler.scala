@@ -60,17 +60,27 @@ class Scheduler(implicit conf: FlexpretConfiguration) extends Module
     io.thread := 0.U
     io.valid := threadActive(0.U)
   } else if(conf.roundRobin) {
-    // Round-robin thread counter.
-    val currentThread = RegInit(0.U(conf.threadBits.W))
-    currentThread := Mux(currentThread < (conf.threads - 1).U, currentThread + 1.U, 0.U)
-    io.valid := threadActive(currentThread)
-    io.thread := currentThread
+    // Work-conserving round-robin: skip blocked/inactive threads in the same cycle.
+    val lastGrantOH = RegInit(VecInit(Seq.fill(conf.threads)(false.B)))
+    val eligible = (0 until conf.threads).map(i => threadActive(i.U))
+    val grantOH = RRArbiterMaskMethod(eligible, lastGrantOH)
+    val grantValid = grantOH.foldLeft(false.B)(_ || _)
+    val selected = OHToUInt(grantOH)
+    io.valid := grantValid
+    io.thread := selected.pad(conf.threadBits)
+    when(grantValid) {
+      lastGrantOH := VecInit(grantOH)
+    }
   } else {
-    // Find next slot that isn't disabled.
+    // Find next slot that isn't disabled or blocked.
     // Implemented as round-robin arbiter using mask-based approach 
     // (Arbiters: Design Ideas and Coding Styles, Matt Weber).
     val slotOH = RegInit(VecInit(Seq.fill(8){false.B})) // OH = one-hot
-    val slotRequest = io.slots.map(i => i =/= SLOT_D)
+    val slotRequest = io.slots.map { s =>
+      val isSpecial = (s === SLOT_S) || (s === SLOT_D)
+      val threadBlocked = Mux(isSpecial, false.B, io.thread_blocked(s(conf.threadBits-1,0)))
+      (s =/= SLOT_D) && !threadBlocked
+    }
     val slotGrantOH = RRArbiterMaskMethod(slotRequest, slotOH)
     val slotGrantValid = slotGrantOH.foldLeft(false.B)(_ || _)
     val slotSelected = Mux1H(slotGrantOH, io.slots)
@@ -87,16 +97,17 @@ class Scheduler(implicit conf: FlexpretConfiguration) extends Module
     // Update states.
     io.thread := slotSelected(conf.threadBits-1,0)
     io.valid := false.B
-    when(slotGrantValid) { 
-      slotOH := slotGrantOH 
-      when(slotSelected =/= SLOT_S && threadActive(slotSelected(conf.threadBits-1,0))) {
-        io.thread := slotSelected(conf.threadBits,0)
-        io.valid := true.B
-      } .elsewhen(threadModeGrantValid) {
-        threadModeOH := threadModeGrantOH 
-        io.thread := threadSelected
-        io.valid := true.B
-      }
+    when(slotGrantValid) {
+      slotOH := slotGrantOH
+    }
+    when(slotGrantValid && slotSelected =/= SLOT_S &&
+         threadActive(slotSelected(conf.threadBits-1,0))) {
+      io.thread := slotSelected(conf.threadBits-1,0)
+      io.valid := true.B
+    }.elsewhen(threadModeGrantValid) {
+      threadModeOH := threadModeGrantOH
+      io.thread := threadSelected
+      io.valid := true.B
     }
     // printf(cf"io.slots = ${io.slots}, io.thread = ${io.thread}\n")
   }

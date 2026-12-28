@@ -76,7 +76,7 @@ class CSR(
       PortalConfig.PortalIdWidth,
       PortalConfig.AddrWidth,
       PortalConfig.SizeBitsWidth,
-      3
+      PortalConfig.DirectionWidth
     ))
   })
 
@@ -653,11 +653,11 @@ class CSR(
   // Portal configuration command queue to the NoC. Configuration writes are rare, so a
   // small queue absorbs table-handshake latency while presenting a Decoupled interface.
   val nocCfgQueue = Module(new Queue(
-    new PortalConfigCmd(PortalConfig.PortalIdWidth, PortalConfig.AddrWidth, PortalConfig.SizeBitsWidth, 3),
+    new PortalConfigCmd(PortalConfig.PortalIdWidth, PortalConfig.AddrWidth, PortalConfig.SizeBitsWidth, PortalConfig.DirectionWidth),
     4
   ))
   val nocCfgEnq = WireDefault(0.U.asTypeOf(
-    new PortalConfigCmd(PortalConfig.PortalIdWidth, PortalConfig.AddrWidth, PortalConfig.SizeBitsWidth, 3)
+    new PortalConfigCmd(PortalConfig.PortalIdWidth, PortalConfig.AddrWidth, PortalConfig.SizeBitsWidth, PortalConfig.DirectionWidth)
   ))
   val nocCfgEnqValid = WireDefault(false.B)
 
@@ -714,17 +714,21 @@ class CSR(
         mem_size_registers(thread) := data_in
       }
       when(compare_addr(CSRs.noc_send_portal_id)) {
-        // Send portal word: [31:29] sender-local target direction, [28:0] portal ID.
-        nocCfgEnqValid         := commonValid && sendInWindow
+        // Send portal word: [31:28] sender-local target direction, [27:0] portal ID.
+        val sendDir = data_in(31, 32 - PortalConfig.DirectionWidth)
+        val sendDirValid =
+          (sendDir >= PortalConfig.DirNorth.U) &&
+          (sendDir <= PortalConfig.DirNorthWest.U)
+        nocCfgEnqValid         := commonValid && sendInWindow && sendDirValid
         nocCfgEnq.isSend       := true.B
         nocCfgEnq.invalidate   := false.B
         nocCfgEnq.portalId     := data_in(PortalConfig.PortalIdWidth - 1, 0)
         nocCfgEnq.baseAddr     := stagedBase
         nocCfgEnq.sizeBits     := sizeBits.pad(PortalConfig.SizeBitsWidth)
-        nocCfgEnq.targetDir    := data_in(31, 32 - PortalConfig.DirectionWidth)
+        nocCfgEnq.targetDir    := sendDir
       }
       when(compare_addr(CSRs.noc_receive_portal_id)) {
-        // Receive portal word: [31:29] reserved must be zero, [28:0] portal ID.
+        // Receive portal word: [31:28] reserved must be zero, [27:0] portal ID.
         val reservedZero = data_in(31, 32 - PortalConfig.DirectionWidth) === 0.U
         nocCfgEnqValid         := commonValid && recvInDspm && reservedZero
         nocCfgEnq.isSend       := false.B
@@ -737,10 +741,10 @@ class CSR(
     }
 
     when(write && compare_addr(CSRs.noc_await_addr)) {
-      // TODO: await rallypoint: [31:29] reserved zero, [28:0] rallypoint ID
+      // TODO: await rallypoint: [31:28] reserved zero, [27:0] rallypoint ID
     }
     when(write && compare_addr(CSRs.noc_signal_addr)) {
-      // TODO: signal rallypoint: [31:29] direction, [28:0] rallypoint ID
+      // TODO: signal rallypoint: [31:28] direction, [27:0] rallypoint ID
     }
   }
 

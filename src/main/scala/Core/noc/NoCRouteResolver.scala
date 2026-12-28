@@ -4,7 +4,7 @@ import chisel3._
 import chisel3.util._
 
 /**
-  * Combinational resolver from a 3-bit neighbor direction to:
+  * Combinational resolver from a 4-bit neighbor direction to:
   *   - viaNoC: 2-bit core-side NoC port index (SW=0, SE=1, NW=2, NE=3)
   *   - targetLocalId: 2-bit destination core port index inside that NoC node
   *
@@ -14,14 +14,14 @@ import chisel3.util._
   */
 class NoCRouteResolver extends Module {
   val io = IO(new Bundle {
-    val dir           = Input(UInt(3.W))
+    val dir           = Input(UInt(PortalConfig.DirectionWidth.W))
     val portAvailable = Input(UInt(4.W))
     val viaNoC        = Output(UInt(2.W))
     val targetLocalId = Output(UInt(2.W))
     val routeValid    = Output(Bool())
   })
 
-  // Direction code: 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SW, 6=W, 7=NW.
+  // Direction code: 0 reserved, 1=N, 2=NE, 3=E, 4=SE, 5=S, 6=SW, 7=W, 8=NW.
   // Each entry is (primaryPort, primaryLocalId, alternatePort, alternateLocalId, hasAlternate).
   private val routes = Seq(
     (2, 3, 3, 2, true),   // N
@@ -42,7 +42,11 @@ class NoCRouteResolver extends Module {
 
   private val portAvailable = VecInit((0 until 4).map(p => io.portAvailable(p)))
 
-  private val dirIdx = io.dir
+  val dirValid = (io.dir >= PortalConfig.DirNorth.U) &&
+    (io.dir <= PortalConfig.DirNorthWest.U)
+  val dirOffset = io.dir - PortalConfig.DirNorth.U
+  val dirIdx = Mux(dirValid, dirOffset(2, 0), 0.U(3.W))
+
   private val primaryAvailable = portAvailable(primaryPorts(dirIdx))
   private val alternateAvailable =
     hasAlternate(dirIdx) && portAvailable(alternatePorts(dirIdx))
@@ -51,7 +55,7 @@ class NoCRouteResolver extends Module {
 
   io.viaNoC        := Mux(useAlternate, alternatePorts(dirIdx), primaryPorts(dirIdx))
   io.targetLocalId := Mux(useAlternate, alternateLocals(dirIdx), primaryLocals(dirIdx))
-  io.routeValid    := primaryAvailable || alternateAvailable
+  io.routeValid    := dirValid && (primaryAvailable || alternateAvailable)
 }
 
 object NoCRouteResolver {

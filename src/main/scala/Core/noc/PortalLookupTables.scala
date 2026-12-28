@@ -8,13 +8,9 @@ class ReceivePortalData(val addrWidth: Int) extends Bundle {
   val baseAddr = UInt(addrWidth.W)
 }
 
-/** Value stored in the send reverse map: aligned region -> portalId. */
-class ReversePortalData(val idWidth: Int) extends Bundle {
-  val portalId = UInt(idWidth.W)
-}
-
-/** Value stored in the destination map: portalId -> target neighbor direction. */
-class DestPortalData(val dirWidth: Int = 3) extends Bundle {
+/** Value stored in the send reverse map: aligned region -> {direction, portalId}. */
+class ReversePortalData(val idWidth: Int, val dirWidth: Int) extends Bundle {
+  val portalId  = UInt(idWidth.W)
   val targetDir = UInt(dirWidth.W)
 }
 
@@ -27,12 +23,13 @@ class PortalLookupIO(val idWidth: Int = 14, val addrWidth: Int = 32) extends Bun
   val baseAddr = Output(UInt(addrWidth.W))
 }
 
-/** TX reverse lookup port: targetAddr -> portalId, offset, baseAddr (one-cycle latency). */
+/** TX reverse lookup port: targetAddr -> portalId, offset, baseAddr, direction (one-cycle latency). */
 class PortalReverseLookupIO(
     val idWidth:       Int = 14,
     val addrWidth:     Int = 32,
     val sizeBitsWidth: Int = 5,
-    val offsetWidth:   Int = 16
+    val offsetWidth:   Int = 16,
+    val dirWidth:      Int = PortalConfig.DirectionWidth
 ) extends Bundle {
   val valid      = Input(Bool())
   val targetAddr = Input(UInt(addrWidth.W))
@@ -42,22 +39,16 @@ class PortalReverseLookupIO(
   val offset     = Output(UInt(offsetWidth.W))
   val baseAddr   = Output(UInt(addrWidth.W))
   val sizeBits   = Output(UInt(sizeBitsWidth.W))
-}
-
-/** TX destination lookup port: portalId -> target neighbor direction (one-cycle latency). */
-class PortalDestLookupIO(val idWidth: Int = 14, val dirWidth: Int = 3) extends Bundle {
-  val valid     = Input(Bool())
-  val portalId  = Input(UInt(idWidth.W))
-  val validOut  = Output(Bool())
-  val hit       = Output(Bool())
-  val targetDir = Output(UInt(dirWidth.W))
+  val targetDir  = Output(UInt(dirWidth.W))
 }
 
 /**
   * Portal lookup subsystem composed of reusable SetAssocLookupTable instances:
-  *   - receive map:   portalId -> baseAddr        (RX forward lookup)
-  *   - send map:      (sizeBits, region) -> portalId (TX reverse lookup)
-  *   - destination:   portalId -> targetDir        (TX portal-to-neighbor lookup)
+  *   - receive map:   portalId -> baseAddr                  (RX forward lookup)
+  *   - send map:      (sizeBits, region) -> {dir, portalId} (TX reverse lookup)
+  *
+  * The sender-local direction is stored with the reverse-map portal lookup and
+  * extracted after that single lookup. No destination lookup table is needed.
   *
   * This module is intentionally limited to portal storage, translation lookups, and
   * configuration coordination; NoC transport/pipeline logic stays in NoCCoreControl.
@@ -71,7 +62,7 @@ class PortalLookupTables(
                            val numLookupPorts:     Int = 1, // number of RX forward lookup ports
                            val minPortalSizeBits:  Int = PortalConfig.MinPortalSizeBits,
                            val maxPortalSizeBits:  Int = PortalConfig.MaxPortalSizeBits,
-                           val targetDirWidth:     Int = 3
+                           val targetDirWidth:     Int = PortalConfig.DirectionWidth
                          ) extends Module {
   require(isPow2(numSets), "numSets must be a power of 2")
   require(numWays >= 1, "numWays must be at least 1")
@@ -94,9 +85,9 @@ class PortalLookupTables(
       idWidth,
       sendAddrWidth,
       sizeBitsWidth,
-      PortalConfig.PortalOffsetWidth
+      PortalConfig.PortalOffsetWidth,
+      targetDirWidth
     )
-    val txDestLookup = new PortalDestLookupIO(idWidth, targetDirWidth)
     val bucketFull   = Output(Bool())
   })
 
@@ -109,7 +100,7 @@ class PortalLookupTables(
   }
 
   // ==========================================================================
-  // Three reusable lookup tables
+  // Two reusable lookup tables
   // ==========================================================================
   val receiveTable = Module(new SetAssocLookupTable(
     gen             = new ReceivePortalData(recvAddrWidth),
@@ -120,33 +111,24 @@ class PortalLookupTables(
   ))
 
   val reverseTable = Module(new SetAssocLookupTable(
-    gen             = new ReversePortalData(idWidth),
+    gen             = new ReversePortalData(idWidth, targetDirWidth),
     numSets         = numSets,
     numWays         = numWays,
     keyWidth        = reverseKeyWidth,
     numLookupPorts  = numSizeClasses
   ))
 
-  val destTable = Module(new SetAssocLookupTable(
-    gen             = new DestPortalData(targetDirWidth),
-    numSets         = numSets,
-    numWays         = numWays,
-    keyWidth        = idWidth,
-    numLookupPorts  = 1
-  ))
-
   // ==========================================================================
   // Configuration coordinator
   // ==========================================================================
-  val sIdle :: sRecvCfg :: sSendRev :: sSendDest :: Nil = Enum(4)
+  val sIdle :: sRecvCfg :: sSendRev :: Nil = Enum(3)
   val cfgState = RegInit(sIdle)
   val cmdReg   = Reg(new PortalConfigCmd(idWidth, PortalConfig.AddrWidth, sizeBitsWidth, targetDirWidth))
 
   io.cfg.ready := cfgState === sIdle
   io.bucketFull :=
     receiveTable.io.cfg.bucketFull ||
-    reverseTable.io.cfg.bucketFull ||
-    destTable.io.cfg.bucketFull
+    reverseTable.io.cfg.bucketFull
 
   // Default sub-table config connections.
   receiveTable.io.cfg.valid      := false.B
@@ -157,12 +139,8 @@ class PortalLookupTables(
   reverseTable.io.cfg.valid      := false.B
   reverseTable.io.cfg.invalidate := false.B
   reverseTable.io.cfg.key        := makeReverseKey(cmdReg.baseAddr(sendAddrWidth - 1, 0), cmdReg.sizeBits)
-  reverseTable.io.cfg.value.portalId := cmdReg.portalId
-
-  destTable.io.cfg.valid      := false.B
-  destTable.io.cfg.invalidate := false.B
-  destTable.io.cfg.key        := cmdReg.portalId
-  destTable.io.cfg.value.targetDir := cmdReg.targetDir
+  reverseTable.io.cfg.value.portalId  := cmdReg.portalId
+  reverseTable.io.cfg.value.targetDir := cmdReg.targetDir
 
   when(cfgState === sIdle && io.cfg.valid) {
     cmdReg := io.cfg.bits
@@ -176,11 +154,7 @@ class PortalLookupTables(
   }.elsewhen(cfgState === sSendRev) {
     reverseTable.io.cfg.valid      := true.B
     reverseTable.io.cfg.invalidate := cmdReg.invalidate
-    when(reverseTable.io.cfg.ready) { cfgState := sSendDest }
-  }.elsewhen(cfgState === sSendDest) {
-    destTable.io.cfg.valid      := true.B
-    destTable.io.cfg.invalidate := cmdReg.invalidate
-    when(destTable.io.cfg.ready) { cfgState := sIdle }
+    when(reverseTable.io.cfg.ready) { cfgState := sIdle }
   }
 
   // ==========================================================================
@@ -211,6 +185,7 @@ class PortalLookupTables(
     val k = minPortalSizeBits + p
     val classHit = reverseTable.io.lookup(p).hit
     val portalId = reverseTable.io.lookup(p).value.portalId
+    val targetDir = reverseTable.io.lookup(p).value.targetDir
 
     val offsetMask = ((BigInt(1) << k) - 1).U(sendAddrWidth.W)
     val baseMask   = (maxAddrValue ^ ((BigInt(1) << k) - 1)).U(sendAddrWidth.W)
@@ -219,29 +194,22 @@ class PortalLookupTables(
       if (sendAddrWidth >= PortalConfig.PortalOffsetWidth) offsetRaw(PortalConfig.PortalOffsetWidth - 1, 0)
       else offsetRaw.pad(PortalConfig.PortalOffsetWidth)
 
-    (classHit, portalId, offsetOut, s1_txAddr & baseMask, k.U(sizeBitsWidth.W))
+    (classHit, portalId, targetDir, offsetOut, s1_txAddr & baseMask, k.U(sizeBitsWidth.W))
   }
 
   val classHits      = classResults.map(_._1)
   val classPortalIds = classResults.map(_._2)
-  val classOffsets   = classResults.map(_._3)
-  val classBaseAddrs = classResults.map(_._4)
-  val classSizeBits  = classResults.map(_._5)
+  val classDirs      = classResults.map(_._3)
+  val classOffsets   = classResults.map(_._4)
+  val classBaseAddrs = classResults.map(_._5)
+  val classSizeBits  = classResults.map(_._6)
   val txAnyHit       = VecInit(classHits).asUInt.orR
 
   io.txLookup.validOut := s1_txValid
   io.txLookup.hit      := s1_txValid && txAnyHit
   io.txLookup.portalId := Mux1H(classHits, classPortalIds)
+  io.txLookup.targetDir := Mux1H(classHits, classDirs)
   io.txLookup.offset   := Mux1H(classHits, classOffsets)
   io.txLookup.baseAddr := Mux1H(classHits, classBaseAddrs)
   io.txLookup.sizeBits := Mux1H(classHits, classSizeBits)
-
-  // ==========================================================================
-  // TX destination lookup connections
-  // ==========================================================================
-  destTable.io.lookup(0).valid := io.txDestLookup.valid
-  destTable.io.lookup(0).key   := io.txDestLookup.portalId
-  io.txDestLookup.validOut := destTable.io.lookup(0).validOut
-  io.txDestLookup.hit      := destTable.io.lookup(0).hit
-  io.txDestLookup.targetDir := destTable.io.lookup(0).value.targetDir
 }

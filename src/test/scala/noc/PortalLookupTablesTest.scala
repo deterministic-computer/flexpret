@@ -16,8 +16,6 @@ class PortalLookupTablesTest extends AnyFlatSpec with ChiselScalatestTester with
     }
     c.io.txLookup.valid.poke(false.B)
     c.io.txLookup.targetAddr.poke(0.U)
-    c.io.txDestLookup.valid.poke(false.B)
-    c.io.txDestLookup.portalId.poke(0.U)
   }
 
   private def configUpdate(
@@ -58,13 +56,6 @@ class PortalLookupTablesTest extends AnyFlatSpec with ChiselScalatestTester with
     c.io.txLookup.valid.poke(false.B)
   }
 
-  private def runTxDestLookup(c: PortalLookupTables, portal: Int): Unit = {
-    c.io.txDestLookup.valid.poke(true.B)
-    c.io.txDestLookup.portalId.poke(portal.U)
-    c.clock.step()
-    c.io.txDestLookup.valid.poke(false.B)
-  }
-
   "PortalLookupTables" should "keep receive and send portal maps separate" in {
     test(new PortalLookupTables(numLookupPorts = NumRxPorts)) { c =>
       clearLookups(c)
@@ -77,20 +68,17 @@ class PortalLookupTablesTest extends AnyFlatSpec with ChiselScalatestTester with
       runTxLookup(c, targetAddr = 0x1020)
       c.io.txLookup.hit.expect(false.B)
 
-      configUpdate(c, portal = 0x0006, base = 0x2000, sizeBits = 8, isSend = true, targetDir = 3)
+      configUpdate(c, portal = 0x0006, base = 0x2000, sizeBits = 8, isSend = true, targetDir = 4)
       runRxLookup(c, port = 0, portal = 0x0006)
       c.io.rxLookup(0).hit.expect(false.B)
       runTxLookup(c, targetAddr = 0x2020)
       c.io.txLookup.validOut.expect(true.B)
       c.io.txLookup.hit.expect(true.B)
       c.io.txLookup.portalId.expect(0x0006.U)
+      c.io.txLookup.targetDir.expect(4.U)
       c.io.txLookup.offset.expect(0x20.U)
       c.io.txLookup.baseAddr.expect(0x2000.U)
       c.io.txLookup.sizeBits.expect(8.U)
-      runTxDestLookup(c, portal = 0x0006)
-      c.io.txDestLookup.validOut.expect(true.B)
-      c.io.txDestLookup.hit.expect(true.B)
-      c.io.txDestLookup.targetDir.expect(3.U)
     }
   }
 
@@ -117,29 +105,28 @@ class PortalLookupTablesTest extends AnyFlatSpec with ChiselScalatestTester with
   it should "use the send-portal window-relative address for high send portals" in {
     test(new PortalLookupTables(numLookupPorts = NumRxPorts)) { c =>
       clearLookups(c)
-      configUpdate(c, portal = 0x0009, base = 0x80001000L, sizeBits = 8, isSend = true, targetDir = 3)
+      configUpdate(c, portal = 0x0009, base = 0x80001000L, sizeBits = 8, isSend = true, targetDir = 4)
       runTxLookup(c, targetAddr = 0x001044)
       c.io.txLookup.hit.expect(true.B)
       c.io.txLookup.portalId.expect(0x0009.U)
+      c.io.txLookup.targetDir.expect(4.U)
       c.io.txLookup.offset.expect(0x44.U)
       c.io.txLookup.baseAddr.expect(0x001000.U)
-      runTxDestLookup(c, portal = 0x0009)
-      c.io.txDestLookup.hit.expect(true.B)
-      c.io.txDestLookup.targetDir.expect(3.U)
     }
   }
 
-  it should "perform TX reverse and destination lookups across portal sizes" in {
+  it should "return the encoded direction with TX reverse lookups across portal sizes" in {
     test(new PortalLookupTables(numLookupPorts = NumRxPorts)) { c =>
       clearLookups(c)
 
-      configUpdate(c, portal = 0x0005, base = 0x1000, sizeBits = 8, isSend = true, targetDir = 1)
-      configUpdate(c, portal = 0x0006, base = 0x2000, sizeBits = 12, isSend = true, targetDir = 2)
-      configUpdate(c, portal = 0x0007, base = 0x3000, sizeBits = 4, isSend = true, targetDir = 7)
+      configUpdate(c, portal = 0x0005, base = 0x1000, sizeBits = 8, isSend = true, targetDir = 2)
+      configUpdate(c, portal = 0x0006, base = 0x2000, sizeBits = 12, isSend = true, targetDir = 3)
+      configUpdate(c, portal = 0x0007, base = 0x3000, sizeBits = 4, isSend = true, targetDir = 8)
 
       runTxLookup(c, targetAddr = 0x1044)
       c.io.txLookup.hit.expect(true.B)
       c.io.txLookup.portalId.expect(0x0005.U)
+      c.io.txLookup.targetDir.expect(2.U)
       c.io.txLookup.offset.expect(0x44.U)
       c.io.txLookup.baseAddr.expect(0x1000.U)
       c.io.txLookup.sizeBits.expect(8.U)
@@ -147,34 +134,27 @@ class PortalLookupTablesTest extends AnyFlatSpec with ChiselScalatestTester with
       runTxLookup(c, targetAddr = 0x2ABC)
       c.io.txLookup.hit.expect(true.B)
       c.io.txLookup.portalId.expect(0x0006.U)
+      c.io.txLookup.targetDir.expect(3.U)
       c.io.txLookup.offset.expect(0xABC.U)
 
       runTxLookup(c, targetAddr = 0x3008)
       c.io.txLookup.hit.expect(true.B)
       c.io.txLookup.portalId.expect(0x0007.U)
+      c.io.txLookup.targetDir.expect(8.U)
       c.io.txLookup.offset.expect(0x8.U)
-
-      runTxDestLookup(c, portal = 0x0005)
-      c.io.txDestLookup.hit.expect(true.B)
-      c.io.txDestLookup.targetDir.expect(1.U)
-      runTxDestLookup(c, portal = 0x0007)
-      c.io.txDestLookup.hit.expect(true.B)
-      c.io.txDestLookup.targetDir.expect(7.U)
     }
   }
 
-  it should "invalidate both reverse and destination mappings for send portals" in {
+  it should "invalidate send portal reverse mappings" in {
     test(new PortalLookupTables(numLookupPorts = NumRxPorts)) { c =>
       clearLookups(c)
-      configUpdate(c, portal = 0x0005, base = 0x1000, sizeBits = 8, isSend = true, targetDir = 4)
+      configUpdate(c, portal = 0x0005, base = 0x1000, sizeBits = 8, isSend = true, targetDir = 5)
       runTxLookup(c, targetAddr = 0x1040)
       c.io.txLookup.hit.expect(true.B)
 
-      configUpdate(c, portal = 0x0005, base = 0x1000, sizeBits = 8, isSend = true, targetDir = 4, invalidate = true)
+      configUpdate(c, portal = 0x0005, base = 0x1000, sizeBits = 8, isSend = true, targetDir = 5, invalidate = true)
       runTxLookup(c, targetAddr = 0x1040)
       c.io.txLookup.hit.expect(false.B)
-      runTxDestLookup(c, portal = 0x0005)
-      c.io.txDestLookup.hit.expect(false.B)
     }
   }
 }

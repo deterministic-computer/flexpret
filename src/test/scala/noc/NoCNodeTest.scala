@@ -32,13 +32,14 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
       for (src <- 0 until n; dst <- 0 until n) {
         clearInputs(c, n)
         // unique payloads per source
-        val data   = (0xdead0000L + src).U(32.W)
-        val portal = (0x12345L + src).U(30.W)
+        val data     = (0xdead0000L + src).U(32.W)
+        val portalId = (0x12345L + src).U(28.W)
+        val offset   = (0x100L + src).U(16.W)
         c.io.core(src).data_in_valid.poke(true.B)
         c.io.core(src).data_in_request_target_core.poke(dst.U)
         c.io.core(src).data_in.poke(data)
-        c.io.core(src).data_in_target_portal.poke(portal(29,16))
-        c.io.core(src).data_in_portal_offset.poke(portal(15,0))
+        c.io.core(src).data_in_target_portal.poke(portalId)
+        c.io.core(src).data_in_portal_offset.poke(offset)
         c.clock.step()
         // Only the source should be enabled.
         for (i <- 0 until n) {
@@ -51,8 +52,8 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
           if (j == dst) {
             pres shouldBe true
             c.io.core(j).data_out.peek().litValue shouldBe data.litValue
-            c.io.core(j).data_out_target_portal.peek().litValue shouldBe portal(29,16).litValue
-                c.io.core(j).data_out_portal_offset.peek().litValue shouldBe portal(15,0).litValue
+            c.io.core(j).data_out_target_portal.peek().litValue shouldBe portalId.litValue
+            c.io.core(j).data_out_portal_offset.peek().litValue shouldBe offset.litValue
           } else {
             pres shouldBe false
           }
@@ -66,21 +67,22 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
     test(new NoCNode(0.U, conf, n, 32)) { c =>
       clearInputs(c, n)
       for (i <- 0 until n) {
-        val data   = (0x1000L + i).U(32.W)
-        val portal = (0x2000L + i).U(30.W)
+        val data     = (0x1000L + i).U(32.W)
+        val portalId = (0x2000L + i).U(28.W)
+        val offset   = (0x10L + i).U(16.W)
         c.io.core(i).data_in_valid.poke(true.B)
         c.io.core(i).data_in_request_target_core.poke(i.U)
         c.io.core(i).data_in.poke(data)
-        c.io.core(i).data_in_target_portal.poke(portal(29,16))
-        c.io.core(i).data_in_portal_offset.poke(portal(15,0))
+        c.io.core(i).data_in_target_portal.poke(portalId)
+        c.io.core(i).data_in_portal_offset.poke(offset)
       }
       c.clock.step()
       // Every core should receive its own data.
       for (i <- 0 until n) {
         c.io.core(i).data_out_present.peek().litToBoolean shouldBe true
         c.io.core(i).data_out.peek().litValue shouldBe ((0x1000L + i) & 0xffffffffL)
-        c.io.core(i).data_out_target_portal.peek().litValue shouldBe ((0x2000L + i) >> 16)
-          c.io.core(i).data_out_portal_offset.peek().litValue shouldBe ((0x2000L + i) & 0xFFFFL)
+        c.io.core(i).data_out_target_portal.peek().litValue shouldBe (0x2000L + i)
+        c.io.core(i).data_out_portal_offset.peek().litValue shouldBe (0x10L + i)
       }
     }
   }
@@ -90,17 +92,18 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
     test(new NoCNode(0.U, conf, n, 32)) { c =>
       // All sources request target 0 with distinct payloads.
       val payloads = (0 until n).map(i => (0x5000L + i).U(32.W))
-      val portals  = (0 until n).map(i => (0x6000L + i).U(30.W))
+      val portals  = (0 until n).map(i => (0x6000L + i).U(28.W))
+      val offsets  = (0 until n).map(i => (0x20L + i).U(16.W))
       // Run for n cycles, each cycle one winner should emerge.
       val seen = scala.collection.mutable.Set.empty[Int]
-      for (cycle <- 0 until n) {
+      for (_ <- 0 until n) {
         clearInputs(c, n)
         for (i <- 0 until n) {
           c.io.core(i).data_in_valid.poke(true.B)
           c.io.core(i).data_in_request_target_core.poke(0.U)
           c.io.core(i).data_in.poke(payloads(i))
-          c.io.core(i).data_in_target_portal.poke(portals(i)(29,16))
-           c.io.core(i).data_in_portal_offset.poke(portals(i)(15,0))
+          c.io.core(i).data_in_target_portal.poke(portals(i))
+          c.io.core(i).data_in_portal_offset.poke(offsets(i))
         }
         c.clock.step()
         // Exactly one source enabled, one destination present.
@@ -111,8 +114,8 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
         // Destination should present the chosen payload.
         c.io.core(0).data_out_present.peek().litToBoolean shouldBe true
         c.io.core(0).data_out.peek().litValue shouldBe payloads(src).litValue
-        c.io.core(0).data_out_target_portal.peek().litValue shouldBe portals(src)(29,16).litValue
-          c.io.core(0).data_out_portal_offset.peek().litValue shouldBe portals(src)(15,0).litValue
+        c.io.core(0).data_out_target_portal.peek().litValue shouldBe portals(src).litValue
+        c.io.core(0).data_out_portal_offset.peek().litValue shouldBe offsets(src).litValue
       }
       seen.size shouldBe n // Every source got a turn.
     }
@@ -126,14 +129,15 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
         clearInputs(c, n)
         // Random subset of sources generates traffic.
         for (i <- 0 until n if rnd.nextBoolean()) {
-          val target = rnd.nextInt(n)
-          val data   = (rnd.nextInt() & 0xffffffffL).U(32.W)
-          val portal = (rnd.nextInt() & 0x3fffffff).U(30.W)
+          val target   = rnd.nextInt(n)
+          val data     = (rnd.nextInt() & 0xffffffffL).U(32.W)
+          val portalId = (rnd.nextInt() & 0x0fffffff).U(28.W)
+          val offset   = (rnd.nextInt() & 0xffff).U(16.W)
           c.io.core(i).data_in_valid.poke(true.B)
           c.io.core(i).data_in_request_target_core.poke(target.U)
           c.io.core(i).data_in.poke(data)
-          c.io.core(i).data_in_target_portal.poke(portal(29,16))
-        c.io.core(i).data_in_portal_offset.poke(portal(15,0))
+          c.io.core(i).data_in_target_portal.poke(portalId)
+          c.io.core(i).data_in_portal_offset.poke(offset)
         }
         c.clock.step()
         // The number of enables must equal the number of destinations presenting data.
@@ -145,6 +149,7 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
           val tgt = c.io.core(src).data_in_request_target_core.peek().litValue.toInt
           c.io.core(tgt).data_out.peek().litValue shouldBe c.io.core(src).data_in.peek().litValue
           c.io.core(tgt).data_out_target_portal.peek().litValue shouldBe c.io.core(src).data_in_target_portal.peek().litValue
+          c.io.core(tgt).data_out_portal_offset.peek().litValue shouldBe c.io.core(src).data_in_portal_offset.peek().litValue
         }
       }
     }

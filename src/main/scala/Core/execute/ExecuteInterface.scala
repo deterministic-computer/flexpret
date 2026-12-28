@@ -70,7 +70,7 @@ class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
       PortalConfig.PortalIdWidth,
       PortalConfig.AddrWidth,
       PortalConfig.SizeBitsWidth,
-      3
+      PortalConfig.DirectionWidth
     ))
   }
   val csr_out = new CsrOutBundle

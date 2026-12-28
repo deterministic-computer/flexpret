@@ -136,6 +136,7 @@ class Core(
   datapath.io.nocPortalCfg.ready          := noc_core_control.io.csr.portalCfg.ready
 
   // Thread-aware write forwarder between Execute and the NoC controller.
+  //TODO: Think about moving this into the NoC Interface
   val nocWriteForwarder = Module(new NocWriteForwarder(conf.threads, conf.threadBits, 32, 32))
 
   nocWriteForwarder.io.req.valid := datapath.io.nocWrite.valid

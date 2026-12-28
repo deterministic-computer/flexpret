@@ -27,6 +27,8 @@ class NocWriteForwarder(
     val addrWidth: Int = 32,
     val dataWidth: Int = 32
 ) extends Module {
+  require(numThreads > 0, "numThreads must be positive")
+
   val io = IO(new Bundle {
     val req = Flipped(Decoupled(new NocWriteRequest(threadWidth, addrWidth, dataWidth)))
     val out = Decoupled(new MMIOWriteIO)
@@ -38,16 +40,33 @@ class NocWriteForwarder(
   val pendingData  = Reg(Vec(numThreads, UInt(dataWidth.W)))
 
   val anyPending = pendingValid.asUInt.orR
-  val selectedThread = PriorityEncoder(pendingValid)
 
-  // Direct forwarding path when no pending slot is occupied and NoC is ready.
-  val directPath = !anyPending && io.out.ready && io.req.valid &&
-    !pendingValid(io.req.bits.threadId)
+  // Round-robin pending selection: mask out threads up to and including the
+  // last drained thread, then wrap around to unmasked priority if needed.
+  val lastGrantOH = RegInit(VecInit(Seq.fill(numThreads)(false.B)))
+  val pendingSeq = (0 until numThreads).map(i => pendingValid(i))
 
-  // Pending slots always drain before accepting a direct request.
-  io.out.valid := anyPending || directPath
-  io.out.bits.addr := Mux(anyPending, pendingAddr(selectedThread), io.req.bits.addr)
-  io.out.bits.data := Mux(anyPending, pendingData(selectedThread), io.req.bits.data)
+  val mask = false.B +: (1 until numThreads).map { i =>
+    lastGrantOH.slice(0, i).foldLeft(false.B)(_ || _)
+  }
+  val maskedRequest = (pendingSeq, mask).zipped.map(_ && _)
+  val maskedGrant = priorityGrant(maskedRequest)
+  val unmaskedGrant = priorityGrant(pendingSeq)
+  val useMaskedGrant = maskedRequest.foldLeft(false.B)(_ || _)
+  val grantOH = (maskedGrant, unmaskedGrant).zipped.map(Mux(useMaskedGrant, _, _))
+  val grantValid = grantOH.foldLeft(false.B)(_ || _)
+
+  val selectedPendingThread: UInt =
+    if (numThreads == 1) 0.U(threadWidth.W)
+    else OHToUInt(VecInit(grantOH)).pad(threadWidth)
+
+  // Direct forwarding path when no pending slot is occupied. Keep valid
+  // independent of out.ready to follow normal Decoupled semantics.
+  val directOffer = !anyPending && io.req.valid && !pendingValid(io.req.bits.threadId)
+
+  io.out.valid := anyPending || directOffer
+  io.out.bits.addr := Mux(anyPending, pendingAddr(selectedPendingThread), io.req.bits.addr)
+  io.out.bits.data := Mux(anyPending, pendingData(selectedPendingThread), io.req.bits.data)
 
   // A thread can submit a new store only when it has no pending store.
   io.req.ready := !pendingValid(io.req.bits.threadId)
@@ -56,17 +75,24 @@ class NocWriteForwarder(
     io.blockedThreads(tid) := pendingValid(tid)
   }
 
-  // Drain selected pending slot when accepted by NoC.
+  // Drain the selected pending slot when accepted by NoC.
   when(anyPending && io.out.fire) {
-    pendingValid(selectedThread) := false.B
+    pendingValid(selectedPendingThread) := false.B
+    lastGrantOH := VecInit(grantOH)
   }
 
-  // Accept into a per-thread pending slot if not directly forwarded.
-  val capturePending = io.req.fire && !(directPath && io.out.fire)
+  // Accept into a per-thread pending slot if it was not directly forwarded.
+  val capturePending = io.req.fire && !(directOffer && io.out.fire)
   when(capturePending) {
     val tid = io.req.bits.threadId
     pendingValid(tid) := true.B
     pendingAddr(tid)  := io.req.bits.addr
     pendingData(tid)  := io.req.bits.data
+  }
+
+  private def priorityGrant(request: Seq[Bool]): Seq[Bool] = {
+    request(0) +: (1 until request.length).map { i =>
+      request(i) && !request.slice(0, i).foldLeft(false.B)(_ || _)
+    }
   }
 }

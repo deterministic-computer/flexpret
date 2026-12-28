@@ -9,14 +9,14 @@ import org.scalatest.matchers.should.Matchers
 class NoCRouteResolverTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
   // (primaryPort, primaryLocal, alternatePort, alternateLocal, hasAlternate)
   private val routes = Seq(
-    (2, 3, 3, 2, true),   // N
-    (3, 3, 3, 3, false),  // NE
-    (3, 1, 1, 3, true),   // E
-    (1, 1, 1, 1, false),  // SE
-    (1, 0, 0, 1, true),   // S
-    (0, 0, 0, 0, false),  // SW
-    (2, 0, 0, 2, true),   // W
-    (2, 2, 2, 2, false)   // NW
+    (2, 3, 3, 2, true),   // N  (direction 1)
+    (3, 3, 3, 3, false),  // NE (direction 2)
+    (3, 1, 1, 3, true),   // E  (direction 3)
+    (1, 1, 1, 1, false),  // SE (direction 4)
+    (1, 0, 0, 1, true),   // S  (direction 5)
+    (0, 0, 0, 0, false),  // SW (direction 6)
+    (2, 0, 0, 2, true),   // W  (direction 7)
+    (2, 2, 2, 2, false)   // NW (direction 8)
   )
 
   private val directions = Seq(
@@ -29,8 +29,8 @@ class NoCRouteResolverTest extends AnyFlatSpec with ChiselScalatestTester with M
   "NoCRouteResolver" should "resolve every direction to its primary route when all ports exist" in {
     test(new NoCRouteResolver) { c =>
       c.io.portAvailable.poke(0xF.U)
-      for (dir <- 0 until 8) {
-        val (pp, pl, _, _, _) = routes(dir)
+      for (dir <- 1 to 8) {
+        val (pp, pl, _, _, _) = routes(dir - 1)
         c.io.dir.poke(dir.U)
         c.io.routeValid.expect(true.B)
         c.io.viaNoC.expect(pp.U)
@@ -39,10 +39,21 @@ class NoCRouteResolverTest extends AnyFlatSpec with ChiselScalatestTester with M
     }
   }
 
+  it should "reserve direction 0 and reject out-of-range direction codes" in {
+    test(new NoCRouteResolver) { c =>
+      c.io.portAvailable.poke(0xF.U)
+      for (dir <- Seq(0, 9, 15)) {
+        c.io.dir.poke(dir.U)
+        c.io.routeValid.expect(false.B)
+      }
+    }
+  }
+
   it should "fall back to the alternate route for orthogonal directions" in {
     test(new NoCRouteResolver) { c =>
-      for (dir <- Seq(0, 2, 4, 6)) {
-        val (pp, pl, ap, al, _) = routes(dir)
+      for (dirIdx <- Seq(0, 2, 4, 6)) {
+        val dir = dirIdx + 1
+        val (pp, pl, ap, al, _) = routes(dirIdx)
         c.io.dir.poke(dir.U)
 
         // Only alternate port exists.
@@ -63,7 +74,7 @@ class NoCRouteResolverTest extends AnyFlatSpec with ChiselScalatestTester with M
   it should "report no route when no candidate NoC port exists" in {
     test(new NoCRouteResolver) { c =>
       c.io.portAvailable.poke(0.U)
-      for (dir <- 0 until 8) {
+      for (dir <- 1 to 8) {
         c.io.dir.poke(dir.U)
         c.io.routeValid.expect(false.B)
       }
@@ -77,9 +88,9 @@ class NoCRouteResolverTest extends AnyFlatSpec with ChiselScalatestTester with M
       for {
         x <- 0 until gridWidth
         y <- 0 until gridHeight
-        dir <- 0 until 8
+        dir <- 1 to 8
       } {
-        val (dx, dy) = directions(dir)
+        val (dx, dy) = directions(dir - 1)
         val tx = x + dx
         val ty = y + dy
         val targetInside = tx >= 0 && tx < gridWidth && ty >= 0 && ty < gridHeight
@@ -92,7 +103,7 @@ class NoCRouteResolverTest extends AnyFlatSpec with ChiselScalatestTester with M
           val loc  = c.io.targetLocalId.peek().litValue.toInt
           // Selected port must exist, and selected (port, localId) must be a valid route.
           ((mask >> via) & 1) shouldBe 1
-          routes(dir) match {
+          routes(dir - 1) match {
             case (pp, pl, ap, al, true) =>
               Seq((pp, pl), (ap, al)) should contain((via, loc))
             case (pp, pl, _, _, false) =>

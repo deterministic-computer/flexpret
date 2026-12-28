@@ -36,7 +36,7 @@ class Datapath(
       PortalConfig.PortalIdWidth,
       PortalConfig.AddrWidth,
       PortalConfig.SizeBitsWidth,
-      3
+      PortalConfig.DirectionWidth
     ))
     val nocWrite = Decoupled(new NocWriteRequest(conf.threadBits, 32, 32))
     val nocBlocked = Input(Vec(conf.threads, Bool()))

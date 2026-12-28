@@ -270,14 +270,14 @@ object CSRs {
   // registers for inter-connect
 
   // Rallypoint / portal / multi-core control registers
-  val noc_await_addr = 0x523        // [31:29] reserved, [28:0] rallypoint ID
-  val noc_signal_addr = 0x524       // [31:29] direction, [28:0] rallypoint ID
+  val noc_await_addr = 0x523        // [31:28] reserved, [27:0] rallypoint ID
+  val noc_signal_addr = 0x524       // [31:28] direction, [27:0] rallypoint ID
 
   // Portals
   val noc_mem_base_addr = 0x525
   val noc_mem_size = 0x526
-  val noc_send_portal_id = 0x527    // [31:29] direction, [28:0] portal ID
-  val noc_receive_portal_id = 0x528 // [31:29] reserved, [28:0] portal ID
+  val noc_send_portal_id = 0x527    // [31:28] direction, [27:0] portal ID
+  val noc_receive_portal_id = 0x528 // [31:28] reserved, [27:0] portal ID
 
   // Multi-core discovery
   val core_id = 0x529               // linear core ID = y * grid_width + x

@@ -30,6 +30,18 @@
 #define CSR_NOC_CAPA            0x52A
 #define CSR_GRID_SIZE           0x52B
 
+/* Sender portal / signal words: [31:28] direction (0 reserved), [27:0] ID. */
+#define NOC_DIR_SHIFT           28
+#define NOC_ID_MASK             0x0FFFFFFFu
+#define NOC_DIR_N               1u
+#define NOC_DIR_NE              2u
+#define NOC_DIR_E               3u
+#define NOC_DIR_SE              4u
+#define NOC_DIR_S               5u
+#define NOC_DIR_SW              6u
+#define NOC_DIR_W               7u
+#define NOC_DIR_NW              8u
+
 #define CSR_CYCLE       0xc00
 #define CSR_TIME        0xc01
 #define CSR_INSTRET     0xc02

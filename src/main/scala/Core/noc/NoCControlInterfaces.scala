@@ -9,7 +9,7 @@ class PortalConfigCmd(
     val idWidth: Int = PortalConfig.PortalIdWidth,
     val addrWidth: Int = PortalConfig.AddrWidth,
     val sizeBitsWidth: Int = PortalConfig.SizeBitsWidth,
-    val dirWidth: Int = 3
+    val dirWidth: Int = PortalConfig.DirectionWidth
 ) extends Bundle {
   val isSend    = Bool()
   val invalidate = Bool()
@@ -28,7 +28,7 @@ class NoCCoreCSRIO(
     val idWidth: Int = PortalConfig.PortalIdWidth,
     val addrWidth: Int = PortalConfig.AddrWidth,
     val sizeBitsWidth: Int = PortalConfig.SizeBitsWidth,
-    val dirWidth: Int = 3
+    val dirWidth: Int = PortalConfig.DirectionWidth
 ) extends Bundle {
   val portalCfg = Flipped(Decoupled(new PortalConfigCmd(idWidth, addrWidth, sizeBitsWidth, dirWidth)))
   val write     = Flipped(Decoupled(new MMIOWriteIO))

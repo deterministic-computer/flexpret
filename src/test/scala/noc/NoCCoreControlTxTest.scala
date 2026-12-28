@@ -61,8 +61,8 @@ class NoCCoreControlTxTest extends AnyFlatSpec with ChiselScalatestTester with M
   "NoCCoreControl TX path" should "translate a high-window send write and route it to the target NoC" in {
     test(new NoCCoreControl(coreX = 1, coreY = 1, gridWidth = 3, gridHeight = 3)) { c =>
       clearInputs(c)
-      // Direction 0 = North; center core routes via port 2 to local target 3.
-      configSendPortal(c, portal = 0x0005, base = 0x80001000L, sizeBits = 8, targetDir = 0)
+      // Direction 1 = North; center core routes via port 2 to local target 3.
+      configSendPortal(c, portal = 0x0005, base = 0x80001000L, sizeBits = 8, targetDir = 1)
 
       c.io.csr.write.valid.poke(true.B)
       c.io.csr.write.bits.addr.poke(0x80001044L.U(32.W))
@@ -71,7 +71,7 @@ class NoCCoreControlTxTest extends AnyFlatSpec with ChiselScalatestTester with M
       c.clock.step()
       c.io.csr.write.valid.poke(false.B)
 
-      // Allow reverse lookup, destination lookup, route resolution, and enqueue.
+      // Allow reverse lookup, route resolution, enqueue, and NoC presentation.
       for (_ <- 0 until 7) c.clock.step()
 
       for (n <- 0 until 4) {
