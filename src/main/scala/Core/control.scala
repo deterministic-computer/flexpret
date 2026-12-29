@@ -115,8 +115,11 @@ class ControlDatapathIO(implicit val conf: FlexpretConfiguration) extends Bundle
     val tmodes = Input(Vec(conf.threads, UInt(TMODE_WI.W)))
   }
 
-  // Threads with a blocked/queued NoC portal store are skipped by the scheduler.
-  val nocBlocked = Input(Vec(conf.threads, Bool()))
+  // Threads blocked by NoC TX backpressure or an awaiting rallypoint.
+  val threadBlocked = Input(Vec(conf.threads, Bool()))
+
+  // One-cycle event for a blocking await in the execute stage.
+  val awaitBlock = Input(Bool())
 }
 
 class Control(implicit val conf: FlexpretConfiguration) extends Module
@@ -300,7 +303,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val scheduler = Module(new Scheduler())
   scheduler.io.slots := io.csr_in.slots
   scheduler.io.thread_modes := io.csr_in.tmodes
-  scheduler.io.thread_blocked := io.nocBlocked
+  scheduler.io.thread_blocked := io.threadBlocked
   if(!conf.regSchedule) {
     next_tid := scheduler.io.thread
     next_valid := scheduler.io.valid
@@ -391,7 +394,7 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   val exe_sleep = exe_sleep_du || exe_sleep_wu
 
   // If PC coming from ALU
-  val mem_reg_brjmp = RegNext((exe_brjmp || exe_du_wu) && exe_valid)
+  val mem_reg_brjmp = RegNext((exe_brjmp || exe_du_wu || io.awaitBlock) && exe_valid)
 
   // Keep track of interrupt/exception on expire instruction.
   val exe_ie = Wire(Bool())
@@ -437,9 +440,11 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
   for(tid <- 0 until conf.threads) { next_pc_sel(tid) := NPC_PCREG }
   when(if_pre_valid || io.exe_in.exe_expire_du(io.if_in.if_tid)) { next_pc_sel(io.if_in.if_tid) := NPC_PLUS4 }
   if(!conf.regBrJmp) {
-    when(exe_brjmp || exe_du_wu)   { next_pc_sel(io.exe_in.exe_tid) := NPC_BRJMP }
-    } else {
-    when(mem_reg_brjmp)         { next_pc_sel(io.mem_in.mem_tid) := NPC_BRJMP }
+    when(exe_brjmp || exe_du_wu || io.awaitBlock) {
+      next_pc_sel(io.exe_in.exe_tid) := NPC_BRJMP
+    }
+  } else {
+    when(mem_reg_brjmp) { next_pc_sel(io.mem_in.mem_tid) := NPC_BRJMP }
   }
 
   io.if_ctrl.next_pc_sel_csr_addr := RegInit(0.U(12.W))
@@ -481,6 +486,16 @@ class Control(implicit val conf: FlexpretConfiguration) extends Module
       stall_count(io.exe_in.exe_tid) := 1.U // takes cycle for sleep to affect schedule
     } else {
       stall_count(io.exe_in.exe_tid) := 2.U // takes 2 cycles for sleep to affect schedule
+    }
+  }
+
+  // Blocking await: kill younger instructions and set continuation PC to await+4.
+  when(io.awaitBlock) {
+    exe_flush := true.B
+    if(!conf.regSchedule) {
+      stall_count(io.exe_in.exe_tid) := 1.U
+    } else {
+      stall_count(io.exe_in.exe_tid) := 2.U
     }
   }
 

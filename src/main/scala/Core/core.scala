@@ -119,6 +119,8 @@ class Core(
   val nocTxPrepare = Module(new NocTxPrepare(conf.threadBits))
   val nocTxForwarder = Module(new NocTxForwarder(conf.threads, conf.threadBits))
   val nocRxDispatch = Module(new NocRxDispatch())
+  val rallypointUnit = Module(new RallypointUnit(conf.threads, conf.threadBits))
+  val threadBlockMask = Module(new ThreadBlockMask(conf.threads))
 
   // internal
   datapath.io.control <> control.io
@@ -139,23 +141,46 @@ class Core(
   portalUnit.io.cfg.bits  := datapath.io.nocPortalCfg.bits
   datapath.io.nocPortalCfg.ready := portalUnit.io.cfg.ready
 
-  // Rallypoint CSR streams are exposed from the datapath; Core wiring to
-  // RallypointUnit/NocTxPrepare will be added in the next integration step.
-  datapath.io.nocRallypointCfg.ready := true.B
-  datapath.io.nocSignal.ready        := true.B
+  // Rallypoint CSR allocation and await requests.
+  rallypointUnit.io.cfg.valid := datapath.io.nocRallypointCfg.valid
+  rallypointUnit.io.cfg.bits  := datapath.io.nocRallypointCfg.bits
+  datapath.io.nocRallypointCfg.ready := rallypointUnit.io.cfg.ready
+
+  rallypointUnit.io.awaitIn.valid  := datapath.io.nocAwait.valid
+  rallypointUnit.io.awaitIn.thread := datapath.io.nocAwait.thread
+  rallypointUnit.io.awaitIn.id     := datapath.io.nocAwait.id
+
+  datapath.io.awaitBlock :=
+    datapath.io.nocAwait.valid && rallypointUnit.io.awaitWillBlock
+
+  threadBlockMask.io.nocBlocked := nocTxForwarder.io.blockedThreads
+  threadBlockMask.io.rallypointBlocked := rallypointUnit.io.blockedThreads
+  datapath.io.threadBlocked := threadBlockMask.io.threadBlocked
 
   // Ordered TX path: write/signal intent -> preparation -> forwarder -> generic NoC interface.
-  val txIntent = Wire(new NocTxIntent(conf.threadBits))
-  txIntent.threadId      := datapath.io.nocWrite.bits.threadId
-  txIntent.isSignal      := false.B
-  txIntent.addr          := datapath.io.nocWrite.bits.addr
-  txIntent.data          := datapath.io.nocWrite.bits.data
-  txIntent.targetDir     := 0.U
-  txIntent.rallypointId  := 0.U
+  val writeIntent = Wire(new NocTxIntent(conf.threadBits))
+  writeIntent.threadId      := datapath.io.nocWrite.bits.threadId
+  writeIntent.isSignal      := false.B
+  writeIntent.addr          := datapath.io.nocWrite.bits.addr
+  writeIntent.data          := datapath.io.nocWrite.bits.data
+  writeIntent.targetDir     := 0.U
+  writeIntent.rallypointId  := 0.U
 
-  nocTxPrepare.io.intent.valid := datapath.io.nocWrite.valid
+  val txIntent = Wire(new NocTxIntent(conf.threadBits))
+  val signalSelected = datapath.io.nocSignal.valid
+  when(signalSelected) {
+    txIntent := datapath.io.nocSignal.bits
+  }.otherwise {
+    txIntent := writeIntent
+  }
+
+  nocTxPrepare.io.intent.valid :=
+    datapath.io.nocSignal.valid || datapath.io.nocWrite.valid
   nocTxPrepare.io.intent.bits  := txIntent
-  datapath.io.nocWrite.ready   := nocTxPrepare.io.intent.ready
+  datapath.io.nocSignal.ready :=
+    nocTxPrepare.io.intent.ready && signalSelected
+  datapath.io.nocWrite.ready :=
+    nocTxPrepare.io.intent.ready && !signalSelected
 
   portalUnit.io.txLookupReq.valid := nocTxPrepare.io.portalLookupReq.valid
   portalUnit.io.txLookupReq.bits  := nocTxPrepare.io.portalLookupReq.bits
@@ -168,8 +193,6 @@ class Core(
   nocInterface.io.tx.valid := nocTxForwarder.io.out.valid
   nocInterface.io.tx.bits  := nocTxForwarder.io.out.bits
   nocTxForwarder.io.out.ready := nocInterface.io.tx.ready
-
-  datapath.io.nocBlocked := nocTxForwarder.io.blockedThreads
 
   // RX path: generic messages -> protocol dispatch -> Data to PortalUnit.
   for (i <- 0 until 4) {
@@ -184,6 +207,9 @@ class Core(
     portalUnit.io.rxMessages(i).payload.id := nocRxDispatch.io.dataMessages(i).payload.id
     portalUnit.io.rxMessages(i).payload.offset := nocRxDispatch.io.dataMessages(i).payload.offset
     portalUnit.io.rxMessages(i).payload.data := nocRxDispatch.io.dataMessages(i).payload.data
+
+    rallypointUnit.io.signalIn(i).valid := nocRxDispatch.io.signalEvents(i).valid
+    rallypointUnit.io.signalIn(i).id    := nocRxDispatch.io.signalEvents(i).id
   }
 
   // external

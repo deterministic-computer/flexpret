@@ -26,12 +26,13 @@ class DebugDatapathAddTest extends AnyFlatSpec with ChiselScalatestTester {
       datapathModule.io.int_exts <> DontCare
       datapathModule.io.dmem.data_out := 0.U
       for (tid <- 0 until threads) {
-        datapathModule.io.nocBlocked(tid) := false.B
+        datapathModule.io.threadBlocked(tid) := false.B
       }
       datapathModule.io.nocWrite.ready := true.B
       datapathModule.io.nocPortalCfg.ready := true.B
       datapathModule.io.nocRallypointCfg.ready := true.B
       datapathModule.io.nocSignal.ready := true.B
+      datapathModule.io.awaitBlock := false.B
 
       val imem = IO(Flipped(new InstMemCoreIO()(conf=conf)))
       datapathModule.io.imem <> imem

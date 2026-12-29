@@ -29,6 +29,7 @@
 #define CSR_COREID              0x529
 #define CSR_NOC_CAPA            0x52A
 #define CSR_GRID_SIZE           0x52B
+#define CSR_NOC_RALLYPOINT_ALLOC 0x52C
 
 /* Sender portal / signal words: [31:28] direction (0 reserved), [27:0] ID. */
 #define NOC_DIR_SHIFT           28

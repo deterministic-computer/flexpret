@@ -92,6 +92,8 @@ class RallypointUnitTest extends AnyFlatSpec with ChiselScalatestTester with Mat
       configure(c, id = 0x77, initialCount = 0)
 
       await(c, thread = 0, id = 0x77) shouldBe true
+      c.io.blockedThreads(0).expect(true.B)
+      c.io.blockedThreads(1).expect(false.B)
 
       c.io.signalIn(0).valid.poke(true.B)
       c.io.signalIn(0).id.poke(0x77.U)
@@ -101,6 +103,7 @@ class RallypointUnitTest extends AnyFlatSpec with ChiselScalatestTester with Mat
       c.io.wake(3).expect(false.B)
       c.clock.step()
       c.io.signalIn(0).valid.poke(false.B)
+      c.io.blockedThreads(0).expect(false.B)
 
       // Woken waiter consumed the signal, so the counter is still zero.
       await(c, thread = 1, id = 0x77) shouldBe true
@@ -178,6 +181,7 @@ class RallypointUnitTest extends AnyFlatSpec with ChiselScalatestTester with Mat
 
       c.io.awaitWillBlock.expect(false.B)
       c.io.wake(0).expect(false.B)
+      c.io.blockedThreads(0).expect(false.B)
       c.clock.step()
 
       c.io.signalIn(0).valid.poke(false.B)

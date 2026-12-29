@@ -23,7 +23,7 @@ class NocCsrTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
       c.io.noc_signal.ready.poke(true.B)
 
       c.readCSR(CSRs.core_id).litValue shouldBe 5
-      c.readCSR(CSRs.noc_capa).litValue shouldBe ((7L << 8) | 1L)
+      c.readCSR(CSRs.noc_capa).litValue shouldBe ((15L << 8) | 1L)
       c.readCSR(CSRs.grid_size).litValue shouldBe ((4L << 16) | 5L)
     }
   }

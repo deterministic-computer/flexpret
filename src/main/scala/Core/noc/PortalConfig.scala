@@ -36,8 +36,9 @@ object PortalConfig {
   val CapaPortals: Int         = 0
   val CapaSendDest: Int        = 1
   val CapaGrid: Int            = 2
+  val CapaRallypoints: Int     = 3
   val NocCapabilities: Int     =
-    (1 << CapaPortals) | (1 << CapaSendDest) | (1 << CapaGrid)
+    (1 << CapaPortals) | (1 << CapaSendDest) | (1 << CapaGrid) | (1 << CapaRallypoints)
 
   // Supported per-portal power-of-two sizes: 2^MinPortalSizeBits .. 2^MaxPortalSizeBits.
   val MinPortalSizeBits: Int   = 2

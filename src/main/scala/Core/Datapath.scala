@@ -48,7 +48,8 @@ class Datapath(
     ))
     val nocSignal = Decoupled(new NocTxIntent(conf.threadBits))
     val nocWrite = Decoupled(new NocWriteRequest(conf.threadBits, 32, 32))
-    val nocBlocked = Input(Vec(conf.threads, Bool()))
+    val threadBlocked = Input(Vec(conf.threads, Bool()))
+    val awaitBlock = Input(Bool())
 
     // Debugging-only inputs.
     val debugIO = if (!debug) None else Some(new Bundle {
@@ -208,7 +209,8 @@ class Datapath(
   io.nocWrite.bits  := execute.io.nocWrite.bits
   execute.io.nocWrite.ready := io.nocWrite.ready
 
-  io.control.nocBlocked := io.nocBlocked
+  io.control.threadBlocked := io.threadBlocked
+  io.control.awaitBlock := io.awaitBlock
 
   // ************************************************************
   // Writeback Stage

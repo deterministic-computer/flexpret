@@ -2,7 +2,7 @@ package flexpret.core.execute
 
 import Core.FlexpretConstants.{BR_EQ, BR_GE, BR_GEU, BR_LT, BR_LTU, BR_NE, EXE_RD_CSR, EXE_RD_PC4}
 
-import Core.LoadStore
+import Core.{CSRs, LoadStore}
 import chisel3.util.MuxLookup
 import chisel3._
 import flexpret.core.{ALU, CSR, FlexpretConfiguration, Multiplier}
@@ -168,7 +168,12 @@ class ExecuteStage(
   io.ctrl_out.ctrl.exe_exc_load_fault := loadstore.io.load_fault
   io.ctrl_out.ctrl.exe_exc_store_misaligned := loadstore.io.store_misaligned
   io.ctrl_out.ctrl.exe_exc_store_fault := loadstore.io.store_fault
-  io.ctrl_out.if_stage.exe_address := exe_address
+  // Blocking await needs PC+4 as its continuation target through the branch path.
+  val isAwaitCsrWrite =
+    io.ctrl_in.exe_csr_write && (exe_reg_csr_addr === CSRs.noc_await_addr.U)
+  val exe_branch_target = Mux(isAwaitCsrWrite, exe_reg_pc4, exe_address)
+
+  io.ctrl_out.if_stage.exe_address := exe_branch_target
   io.ctrl_out.if_stage.exe_evec := exe_evec
   io.ctrl_out.if_stage.exe_mepc := exe_mepc
 
@@ -176,7 +181,7 @@ class ExecuteStage(
   io.out.mem.mem_reg_tid := exe_reg_tid
   io.out.mem.mem_reg_rd_addr := exe_reg_rd_addr
   io.out.mem.mem_reg_rd_data := exe_rd_data
-  io.out.mem.mem_reg_address := exe_address
+  io.out.mem.mem_reg_address := exe_branch_target
   io.out.mem.load_data := loadstore.io.data_out
   io.out.mem.mem_mul_result := mem_mul_result
 

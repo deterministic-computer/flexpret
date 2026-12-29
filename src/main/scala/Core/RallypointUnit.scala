@@ -71,6 +71,9 @@ class RallypointUnit(
     /** Signal-driven wake events for blocked threads. */
     val wake = Output(Vec(numThreads, Bool()))
 
+    /** Threads currently blocked waiting on a rallypoint. */
+    val blockedThreads = Output(Vec(numThreads, Bool()))
+
     /** Debug-only diagnostics. */
     val tableFull  = if (debug) Some(Output(Bool())) else None
     val signalMiss = if (debug) Some(Output(Bool())) else None
@@ -263,7 +266,15 @@ class RallypointUnit(
   val awaitMatched = (0 until numEntries).map { e =>
     validBits(e) && io.awaitIn.valid && (io.awaitIn.id === entryIds(e))
   }.reduce(_ || _)
-  io.awaitWillBlock := (0 until numEntries).map(e => entryBlocks(e)).reduce(_ || _)
+  val awaitBlockingNow = (0 until numEntries).map(e => entryBlocks(e)).reduce(_ || _)
+  io.awaitWillBlock := awaitBlockingNow
+
+  for (tid <- 0 until numThreads) {
+    val registeredBlocked = (0 until numEntries).map(e => waiters(e)(tid)).reduce(_ || _)
+    val blockingThisCycle = io.awaitIn.valid && awaitBlockingNow &&
+      (io.awaitIn.thread === tid.U)
+    io.blockedThreads(tid) := registeredBlocked || blockingThisCycle
+  }
 
   if (debug) {
     io.tableFull.get := io.cfg.valid && !cfgFound && !freeExists
