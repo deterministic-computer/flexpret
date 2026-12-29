@@ -15,7 +15,7 @@ import flexpret.core.instruction_fetch.InstructionFetch
 import flexpret.core.execute.ExecuteStage
 import flexpret.core.memory.MemoryStage
 import flexpret.core.writeback.WritebackStage
-import flexpret.core.noc.{PortalConfig, PortalConfigCmd, NocWriteRequest}
+import flexpret.core.noc.{PortalConfig, PortalConfigCmd, NocWriteRequest, NocTxIntent}
 
 class Datapath(
     confHash: UInt,
@@ -38,6 +38,15 @@ class Datapath(
       PortalConfig.SizeBitsWidth,
       PortalConfig.DirectionWidth
     ))
+    val nocRallypointCfg = Decoupled(new RallypointConfigCmd(
+      PortalConfig.RallypointIdWidth,
+      32
+    ))
+    val nocAwait = Output(new RallypointAwaitRequest(
+      conf.threadBits,
+      PortalConfig.RallypointIdWidth
+    ))
+    val nocSignal = Decoupled(new NocTxIntent(conf.threadBits))
     val nocWrite = Decoupled(new NocWriteRequest(conf.threadBits, 32, 32))
     val nocBlocked = Input(Vec(conf.threads, Bool()))
 
@@ -184,6 +193,16 @@ class Datapath(
   io.nocPortalCfg.valid := execute.io.csr_out.nocPortalCfg.valid
   io.nocPortalCfg.bits  := execute.io.csr_out.nocPortalCfg.bits
   execute.io.csr_out.nocPortalCfg.ready := io.nocPortalCfg.ready
+
+  io.nocRallypointCfg.valid := execute.io.csr_out.nocRallypointCfg.valid
+  io.nocRallypointCfg.bits  := execute.io.csr_out.nocRallypointCfg.bits
+  execute.io.csr_out.nocRallypointCfg.ready := io.nocRallypointCfg.ready
+
+  io.nocAwait := execute.io.csr_out.nocAwait
+
+  io.nocSignal.valid := execute.io.csr_out.nocSignal.valid
+  io.nocSignal.bits  := execute.io.csr_out.nocSignal.bits
+  execute.io.csr_out.nocSignal.ready := io.nocSignal.ready
 
   io.nocWrite.valid := execute.io.nocWrite.valid
   io.nocWrite.bits  := execute.io.nocWrite.bits

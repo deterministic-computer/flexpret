@@ -13,7 +13,7 @@ import chisel3.util._
 import _root_.Core.Causes
 import _root_.Core.CSRs
 import _root_.Core.FlexpretConstants._
-import flexpret.core.noc.{PortalConfig, PortalConfigCmd}
+import flexpret.core.noc.{NocTxIntent, PortalConfig, PortalConfigCmd}
 
 class CSR(
     confHash: UInt,
@@ -78,6 +78,18 @@ class CSR(
       PortalConfig.SizeBitsWidth,
       PortalConfig.DirectionWidth
     ))
+    // rallypoint allocation/configuration stream
+    val noc_rallypoint_cfg = Decoupled(new RallypointConfigCmd(
+      PortalConfig.RallypointIdWidth,
+      32
+    ))
+    // await request for the local rallypoint unit
+    val noc_await = Output(new RallypointAwaitRequest(
+      conf.threadBits,
+      PortalConfig.RallypointIdWidth
+    ))
+    // outgoing signal intent
+    val noc_signal = Decoupled(new NocTxIntent(conf.threadBits))
   })
 
   // ************************************************************
@@ -667,6 +679,23 @@ class CSR(
   io.noc_portal_cfg.bits   := nocCfgQueue.io.deq.bits
   nocCfgQueue.io.deq.ready := io.noc_portal_cfg.ready
 
+  // Rallypoint CSR outputs default idle; writes below override them in the same cycle.
+  io.noc_rallypoint_cfg.valid := false.B
+  io.noc_rallypoint_cfg.bits.id := 0.U
+  io.noc_rallypoint_cfg.bits.initialCount := 0.U
+
+  io.noc_await.valid  := false.B
+  io.noc_await.thread := io.rw.thread
+  io.noc_await.id     := 0.U
+
+  io.noc_signal.valid := false.B
+  io.noc_signal.bits.threadId     := io.rw.thread
+  io.noc_signal.bits.isSignal     := true.B
+  io.noc_signal.bits.addr         := 0.U
+  io.noc_signal.bits.data         := 0.U
+  io.noc_signal.bits.targetDir    := 0.U
+  io.noc_signal.bits.rallypointId := 0.U
+
   if (conf.noc) {
     val mem_size_registers      = RegInit(VecInit(Seq.fill(conf.threads) { 0.U(32.W) }))
     val mem_base_addr_registers = RegInit(VecInit(Seq.fill(conf.threads) { 0.U(32.W) }))
@@ -740,11 +769,35 @@ class CSR(
       }
     }
 
-    when(write && compare_addr(CSRs.noc_await_addr)) {
-      // TODO: await rallypoint: [31:28] reserved zero, [27:0] rallypoint ID
+    when(write && compare_addr(CSRs.noc_rallypoint_alloc_addr)) {
+      // Rallypoint allocation: [31:28] initial count, [27:0] rallypoint ID.
+      io.noc_rallypoint_cfg.valid := true.B
+      io.noc_rallypoint_cfg.bits.id := data_in(PortalConfig.RallypointIdWidth - 1, 0)
+      io.noc_rallypoint_cfg.bits.initialCount :=
+        data_in(31, 32 - PortalConfig.DirectionWidth).pad(32)
     }
+
+    when(write && compare_addr(CSRs.noc_await_addr)) {
+      // Await: [31:28] reserved zero, [27:0] rallypoint ID.
+      val reservedZero = data_in(31, 32 - PortalConfig.DirectionWidth) === 0.U
+      io.noc_await.valid := reservedZero
+      io.noc_await.thread := io.rw.thread
+      io.noc_await.id := data_in(PortalConfig.RallypointIdWidth - 1, 0)
+    }
+
     when(write && compare_addr(CSRs.noc_signal_addr)) {
-      // TODO: signal rallypoint: [31:28] direction, [27:0] rallypoint ID
+      // Signal: [31:28] direction, [27:0] rallypoint ID.
+      val signalDir = data_in(31, 32 - PortalConfig.DirectionWidth)
+      val signalDirValid =
+        (signalDir >= PortalConfig.DirNorth.U) &&
+        (signalDir <= PortalConfig.DirNorthWest.U)
+      io.noc_signal.valid := signalDirValid
+      io.noc_signal.bits.threadId := io.rw.thread
+      io.noc_signal.bits.isSignal := true.B
+      io.noc_signal.bits.addr := 0.U
+      io.noc_signal.bits.data := 0.U
+      io.noc_signal.bits.targetDir := signalDir
+      io.noc_signal.bits.rallypointId := data_in(PortalConfig.RallypointIdWidth - 1, 0)
     }
   }
 

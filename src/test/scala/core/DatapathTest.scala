@@ -41,6 +41,8 @@ class DatapathTest extends AnyFlatSpec with ChiselScalatestTester {
       }
       datapathModule.io.nocWrite.ready := true.B
       datapathModule.io.nocPortalCfg.ready := true.B
+      datapathModule.io.nocRallypointCfg.ready := true.B
+      datapathModule.io.nocSignal.ready := true.B
 
       val imem = IO(Flipped(new InstMemCoreIO()(conf=conf)))
       datapathModule.io.imem <> imem

@@ -283,6 +283,7 @@ object CSRs {
   val core_id = 0x529               // linear core ID = y * grid_width + x
   val noc_capa = 0x52A              // [7:0] version, [15:8] capabilities
   val grid_size = 0x52B             // [31:16] grid width, [15:0] grid height
+  val noc_rallypoint_alloc_addr = 0x52C // [31:28] initial count, [27:0] rallypoint ID
 
   val tohost0   = 0x530
   val tohost1   = 0x531 

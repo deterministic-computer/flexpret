@@ -4,8 +4,8 @@ package flexpret.core.execute
 import chisel3._
 import chisel3.util._
 import _root_.Core.FlexpretConstants.{REG_ADDR_BITS, CAUSE_WI, BR_WI, CSR_WI, EXE_RD_WI, MEM_WI, MUL_WI, SLOT_WI, TMODE_WI}
-import flexpret.core.{FlexpretConfiguration, HostIO, GPIO, ALUTypes, DataMemCoreIO, InstMemCoreIO, BusIO}
-import flexpret.core.noc.{PortalConfig, PortalConfigCmd, NocWriteRequest}
+import flexpret.core.{FlexpretConfiguration, HostIO, GPIO, ALUTypes, DataMemCoreIO, InstMemCoreIO, BusIO, RallypointConfigCmd, RallypointAwaitRequest}
+import flexpret.core.noc.{PortalConfig, PortalConfigCmd, NocWriteRequest, NocTxIntent}
 
 /** Complete I/O for the Execute stage */
 class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
@@ -72,6 +72,15 @@ class ExecuteStageIO(implicit conf: FlexpretConfiguration) extends Bundle {
       PortalConfig.SizeBitsWidth,
       PortalConfig.DirectionWidth
     ))
+    val nocRallypointCfg = Decoupled(new RallypointConfigCmd(
+      PortalConfig.RallypointIdWidth,
+      32
+    ))
+    val nocAwait = Output(new RallypointAwaitRequest(
+      conf.threadBits,
+      PortalConfig.RallypointIdWidth
+    ))
+    val nocSignal = Decoupled(new NocTxIntent(conf.threadBits))
   }
   val csr_out = new CsrOutBundle
 

@@ -19,6 +19,8 @@ class NocCsrTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
       implicit def helper(x: CSR): CSRTestHelper = new CSRTestHelper(x)
 
       c.io.noc_portal_cfg.ready.poke(true.B)
+      c.io.noc_rallypoint_cfg.ready.poke(true.B)
+      c.io.noc_signal.ready.poke(true.B)
 
       c.readCSR(CSRs.core_id).litValue shouldBe 5
       c.readCSR(CSRs.noc_capa).litValue shouldBe ((7L << 8) | 1L)
@@ -31,6 +33,8 @@ class NocCsrTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
       implicit def helper(x: CSR): CSRTestHelper = new CSRTestHelper(x)
 
       c.io.noc_portal_cfg.ready.poke(true.B)
+      c.io.noc_rallypoint_cfg.ready.poke(true.B)
+      c.io.noc_signal.ready.poke(true.B)
       c.io.rw.thread.poke(0.U)
       c.io.rw.addr.poke(CSRs.noc_mem_base_addr.U)
       c.io.rw.write.poke(false.B)
@@ -90,6 +94,8 @@ class NocCsrTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
       implicit def helper(x: CSR): CSRTestHelper = new CSRTestHelper(x)
 
       c.io.noc_portal_cfg.ready.poke(true.B)
+      c.io.noc_rallypoint_cfg.ready.poke(true.B)
+      c.io.noc_signal.ready.poke(true.B)
       c.io.rw.thread.poke(0.U)
       c.io.rw.addr.poke(CSRs.noc_mem_base_addr.U)
       c.io.rw.write.poke(false.B)
@@ -106,6 +112,65 @@ class NocCsrTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
 
       for (_ <- 0 until 5) c.clock.step()
       c.io.noc_portal_cfg.valid.expect(false.B)
+    }
+  }
+
+  it should "decode rallypoint allocation, await, and signal CSRs" in {
+    test(new CSR("h0".U(32.W), conf, gridWidth = 4, gridHeight = 5)) { c =>
+      implicit def helper(x: CSR): CSRTestHelper = new CSRTestHelper(x)
+
+      c.io.noc_portal_cfg.ready.poke(true.B)
+      c.io.noc_rallypoint_cfg.ready.poke(true.B)
+      c.io.noc_signal.ready.poke(true.B)
+      c.io.rw.thread.poke(1.U)
+      c.io.rw.valid.poke(true.B)
+      c.io.rw.write.poke(false.B)
+
+      // 0x52C: allocation [31:28] initial count, [27:0] rallypoint ID.
+      val allocWord = (5L << 28) | 0x12345L
+      c.writeCSR(CSRs.noc_rallypoint_alloc_addr, allocWord.U(32.W))
+      c.io.noc_rallypoint_cfg.valid.expect(true.B)
+      c.io.noc_rallypoint_cfg.bits.id.expect(0x12345L.U(28.W))
+      c.io.noc_rallypoint_cfg.bits.initialCount.expect(5.U(32.W))
+
+      // No queue/delay: validity is purely the CSR write cycle.
+      c.io.rw.write.poke(false.B)
+      c.io.noc_rallypoint_cfg.valid.expect(false.B)
+
+      // 0x523: await requires reserved [31:28] == 0.
+      val awaitWord = 0x54321L
+      c.writeCSR(CSRs.noc_await_addr, awaitWord.U(32.W))
+      c.io.noc_await.valid.expect(true.B)
+      c.io.noc_await.thread.expect(1.U)
+      c.io.noc_await.id.expect(0x54321L.U(28.W))
+
+      val badAwaitWord = (1L << 28) | 0x54321L
+      c.writeCSR(CSRs.noc_await_addr, badAwaitWord.U(32.W))
+      c.io.noc_await.valid.expect(false.B)
+
+      // 0x524: signal direction [31:28] must be valid, ID in [27:0].
+      val signalWord = (3L << 28) | 0xABCDEL
+      c.writeCSR(CSRs.noc_signal_addr, signalWord.U(32.W))
+      c.io.noc_signal.valid.expect(true.B)
+      c.io.noc_signal.bits.threadId.expect(1.U)
+      c.io.noc_signal.bits.isSignal.expect(true.B)
+      c.io.noc_signal.bits.addr.expect(0.U)
+      c.io.noc_signal.bits.data.expect(0.U)
+      c.io.noc_signal.bits.targetDir.expect(3.U)
+      c.io.noc_signal.bits.rallypointId.expect(0xABCDEL.U(28.W))
+
+      for (badDir <- Seq(0, 9)) {
+        val badSignalWord = (badDir.toLong << 28) | 0xABCDEL
+        c.writeCSR(CSRs.noc_signal_addr, badSignalWord.U(32.W))
+        c.io.noc_signal.valid.expect(false.B)
+      }
+
+      // Reads and non-write cycles do not assert the command outputs.
+      c.io.rw.write.poke(false.B)
+      c.io.rw.addr.poke(CSRs.noc_rallypoint_alloc_addr.U)
+      c.io.noc_rallypoint_cfg.valid.expect(false.B)
+      c.io.noc_await.valid.expect(false.B)
+      c.io.noc_signal.valid.expect(false.B)
     }
   }
 }

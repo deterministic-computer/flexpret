@@ -191,6 +191,16 @@ class ExecuteStage(
   io.csr_out.nocPortalCfg.bits  := csr.io.noc_portal_cfg.bits
   csr.io.noc_portal_cfg.ready   := io.csr_out.nocPortalCfg.ready
 
+  io.csr_out.nocRallypointCfg.valid := csr.io.noc_rallypoint_cfg.valid
+  io.csr_out.nocRallypointCfg.bits  := csr.io.noc_rallypoint_cfg.bits
+  csr.io.noc_rallypoint_cfg.ready   := io.csr_out.nocRallypointCfg.ready
+
+  io.csr_out.nocAwait := csr.io.noc_await
+
+  io.csr_out.nocSignal.valid := csr.io.noc_signal.valid
+  io.csr_out.nocSignal.bits  := csr.io.noc_signal.bits
+  csr.io.noc_signal.ready    := io.csr_out.nocSignal.ready
+
   // Forward committed stores in the reserved send-portal window to the NoC controller.
   val sendWindowStart = PortalConfig.SendPortalBaseAddr.U(32.W)
   val sendWindowEnd   = PortalConfig.SendPortalEndAddr.U(32.W)

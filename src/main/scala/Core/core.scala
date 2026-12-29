@@ -139,6 +139,11 @@ class Core(
   portalUnit.io.cfg.bits  := datapath.io.nocPortalCfg.bits
   datapath.io.nocPortalCfg.ready := portalUnit.io.cfg.ready
 
+  // Rallypoint CSR streams are exposed from the datapath; Core wiring to
+  // RallypointUnit/NocTxPrepare will be added in the next integration step.
+  datapath.io.nocRallypointCfg.ready := true.B
+  datapath.io.nocSignal.ready        := true.B
+
   // Ordered TX path: write/signal intent -> preparation -> forwarder -> generic NoC interface.
   val txIntent = Wire(new NocTxIntent(conf.threadBits))
   txIntent.threadId      := datapath.io.nocWrite.bits.threadId
