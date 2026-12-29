@@ -1,6 +1,7 @@
 package flexpret.noc.test
 
 import flexpret.noc.NoCNode
+import flexpret.core.noc.NocFlitType
 
 import chisel3._
 import chiseltest._
@@ -20,6 +21,7 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
       c.io.core(i).data_in.poke(0.U)
       c.io.core(i).data_in_target_portal.poke(0.U)
       c.io.core(i).data_in_portal_offset.poke(0.U)
+      c.io.core(i).data_in_flit_type.poke(NocFlitType.Data)
     }
   }
 
@@ -40,6 +42,7 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
         c.io.core(src).data_in.poke(data)
         c.io.core(src).data_in_target_portal.poke(portalId)
         c.io.core(src).data_in_portal_offset.poke(offset)
+        c.io.core(src).data_in_flit_type.poke(NocFlitType.Data)
         c.clock.step()
         // Only the source should be enabled.
         for (i <- 0 until n) {
@@ -54,6 +57,7 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
             c.io.core(j).data_out.peek().litValue shouldBe data.litValue
             c.io.core(j).data_out_target_portal.peek().litValue shouldBe portalId.litValue
             c.io.core(j).data_out_portal_offset.peek().litValue shouldBe offset.litValue
+            c.io.core(j).data_out_flit_type.peek().litValue shouldBe NocFlitType.Data.litValue
           } else {
             pres shouldBe false
           }
@@ -75,6 +79,7 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
         c.io.core(i).data_in.poke(data)
         c.io.core(i).data_in_target_portal.poke(portalId)
         c.io.core(i).data_in_portal_offset.poke(offset)
+        c.io.core(i).data_in_flit_type.poke(NocFlitType.Data)
       }
       c.clock.step()
       // Every core should receive its own data.
@@ -104,6 +109,7 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
           c.io.core(i).data_in.poke(payloads(i))
           c.io.core(i).data_in_target_portal.poke(portals(i))
           c.io.core(i).data_in_portal_offset.poke(offsets(i))
+          c.io.core(i).data_in_flit_type.poke(NocFlitType.Data)
         }
         c.clock.step()
         // Exactly one source enabled, one destination present.
@@ -118,6 +124,26 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
         c.io.core(0).data_out_portal_offset.peek().litValue shouldBe offsets(src).litValue
       }
       seen.size shouldBe n // Every source got a turn.
+    }
+  }
+
+  it should "propagate signal flit metadata without interpreting it" in {
+    val n = 4
+    test(new NoCNode(0.U, conf, n, 32)) { c =>
+      clearInputs(c, n)
+      val signalId = 0x0ABCDEF.U(28.W)
+      c.io.core(0).data_in_valid.poke(true.B)
+      c.io.core(0).data_in_request_target_core.poke(2.U)
+      c.io.core(0).data_in.poke(0.U)
+      c.io.core(0).data_in_target_portal.poke(signalId)
+      c.io.core(0).data_in_portal_offset.poke(0.U)
+      c.io.core(0).data_in_flit_type.poke(NocFlitType.Signal)
+      c.clock.step()
+      c.io.core(2).data_out_present.expect(true.B)
+      c.io.core(2).data_out_flit_type.expect(NocFlitType.Signal)
+      c.io.core(2).data_out_target_portal.expect(signalId)
+      c.io.core(2).data_out_portal_offset.expect(0.U)
+      c.io.core(2).data_out.expect(0.U)
     }
   }
 
@@ -138,6 +164,7 @@ class NoCNodeTest extends AnyFlatSpec with ChiselScalatestTester with Matchers {
           c.io.core(i).data_in.poke(data)
           c.io.core(i).data_in_target_portal.poke(portalId)
           c.io.core(i).data_in_portal_offset.poke(offset)
+          c.io.core(i).data_in_flit_type.poke(NocFlitType.Data)
         }
         c.clock.step()
         // The number of enables must equal the number of destinations presenting data.

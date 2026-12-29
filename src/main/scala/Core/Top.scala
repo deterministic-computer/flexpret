@@ -3,6 +3,7 @@ import chisel3._
 import chisel3.util.MixedVec
 import chisel3.util.experimental.loadMemoryFromFileInline // Load the contents of ISPM from file
 import flexpret.{WishboneBus, WishboneMaster, WishboneUart}
+import flexpret.core.noc.NocFlitType
 
 abstract class AbstractTop(cfg: FlexpretConfiguration, cfgHash: UInt) extends Module {
     val core = Module(new Core(cfg, cfgHash))
@@ -26,6 +27,7 @@ abstract class AbstractTop(cfg: FlexpretConfiguration, cfgHash: UInt) extends Mo
       core.io.noc(p).data_out_present       := false.B
       core.io.noc(p).data_out_target_portal := 0.U
       core.io.noc(p).data_out_portal_offset := 0.U
+      core.io.noc(p).data_out_flit_type     := NocFlitType.Data
       core.io.noc(p).data_out               := 0.U
     }
 } 

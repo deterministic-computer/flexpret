@@ -3,7 +3,7 @@ package flexpret.noc
 import chisel3._
 import chisel3.util._
 import flexpret.core.FlexpretConfiguration
-import flexpret.core.noc.PortalConfig
+import flexpret.core.noc.{NocFlitType, PortalConfig}
 
 class WWFACell extends RawModule {
   val io = IO(new Bundle {
@@ -100,6 +100,7 @@ class CoreInterface(val n: Int = 4, val dataWidth: Int = 32) extends Bundle {
 
   val data_in_target_portal       = Input(UInt(PortalConfig.PortalIdWidth.W))
   val data_in_portal_offset       = Input(UInt(PortalConfig.PortalOffsetWidth.W))
+  val data_in_flit_type           = Input(UInt(NocFlitType.Width.W))
   val data_in                     = Input(UInt(dataWidth.W))
 
   val enable                      = Output(Bool())
@@ -107,6 +108,7 @@ class CoreInterface(val n: Int = 4, val dataWidth: Int = 32) extends Bundle {
 
   val data_out_target_portal      = Output(UInt(PortalConfig.PortalIdWidth.W))
   val data_out_portal_offset      = Output(UInt(PortalConfig.PortalOffsetWidth.W))
+  val data_out_flit_type          = Output(UInt(NocFlitType.Width.W))
   val data_out                    = Output(UInt(dataWidth.W))
 }
 
@@ -134,11 +136,13 @@ class NoCNode(confHash: UInt, implicit val conf: FlexpretConfiguration, val n: I
   val allDataIn = VecInit(io.core.map(_.data_in))
   val allPortalsIn = VecInit(io.core.map(_.data_in_target_portal))
   val allPortalsOffsetsIn = VecInit(io.core.map(_.data_in_portal_offset))
+  val allFlitTypesIn = VecInit(io.core.map(_.data_in_flit_type))
   for (j <- 0 until n) {
     val colGrants = VecInit((0 until n).map(i => arbiter.io.grant(i)(j)))
     io.core(j).data_out_present := colGrants.asUInt.orR
     io.core(j).data_out         := Mux1H(colGrants, allDataIn)
     io.core(j).data_out_target_portal := Mux1H(colGrants, allPortalsIn)
     io.core(j).data_out_portal_offset := Mux1H(colGrants, allPortalsOffsetsIn)
+    io.core(j).data_out_flit_type     := Mux1H(colGrants, allFlitTypesIn)
   }
 }

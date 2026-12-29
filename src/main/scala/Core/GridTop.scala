@@ -4,6 +4,7 @@ import chisel3._
 import chisel3.util._
 import flexpret.{WishboneBus, WishboneMaster, WishboneUart}
 import flexpret.noc.NoCNode
+import flexpret.core.noc.NocFlitType
 
 /** IO for the parameterized multi-core grid top used by software tests. */
 class GridVerilatorTopIO(cfg: FlexpretConfiguration, val gridWidth: Int, val gridHeight: Int) extends Bundle {
@@ -115,6 +116,7 @@ class GridVerilatorTop(
         core.io.noc(p).data_out_present       := false.B
         core.io.noc(p).data_out_target_portal := 0.U
         core.io.noc(p).data_out_portal_offset := 0.U
+        core.io.noc(p).data_out_flit_type     := NocFlitType.Data
         core.io.noc(p).data_out               := 0.U
       }
     }

@@ -11,7 +11,7 @@ import chisel3._
 import chisel3.util.log2Ceil
 import chisel3.util.MixedVec
 import chisel3.util.experimental.loadMemoryFromFileInline
-import flexpret.core.noc.{NoCCoreControl, NocWriteForwarder}
+import flexpret.core.noc.{NoCCoreInterface, NocTxForwarder, NocTxIntent, NocTxPrepare, NocRxDispatch}
 import flexpret.noc.CoreInterface
 
 // Remove this eventually
@@ -109,12 +109,16 @@ class Core(
   val dmem = Module(new DSpm(numNocPorts = 4))
   //val dmem = Module(new DSpm_BRAM())
 
-  val noc_core_control = Module(new NoCCoreControl(
+  val portalUnit = Module(new PortalUnit())
+  val nocInterface = Module(new NoCCoreInterface(
     coreX = coreX,
     coreY = coreY,
     gridWidth = gridWidth,
     gridHeight = gridHeight
   ))
+  val nocTxPrepare = Module(new NocTxPrepare(conf.threadBits))
+  val nocTxForwarder = Module(new NocTxForwarder(conf.threads, conf.threadBits))
+  val nocRxDispatch = Module(new NocRxDispatch())
 
   // internal
   datapath.io.control <> control.io
@@ -124,30 +128,58 @@ class Core(
   })
   datapath.io.dmem <> dmem.io.core
 
-  // NoC memory ports connect to the extra DSpm ports.
+  // NoC memory ports connect to the portal unit's RX path.
   for (p <- 0 until 4) {
-    noc_core_control.io.memory(p) <> dmem.io.noc(p)
+    portalUnit.io.memory(p) <> dmem.io.noc(p)
   }
-  io.noc <> noc_core_control.io.noc
+  io.noc <> nocInterface.io.noc
 
   // Portal configuration commands from CSR in the EXE stage.
-  noc_core_control.io.csr.portalCfg.valid := datapath.io.nocPortalCfg.valid
-  noc_core_control.io.csr.portalCfg.bits  := datapath.io.nocPortalCfg.bits
-  datapath.io.nocPortalCfg.ready          := noc_core_control.io.csr.portalCfg.ready
+  portalUnit.io.cfg.valid := datapath.io.nocPortalCfg.valid
+  portalUnit.io.cfg.bits  := datapath.io.nocPortalCfg.bits
+  datapath.io.nocPortalCfg.ready := portalUnit.io.cfg.ready
 
-  // Thread-aware write forwarder between Execute and the NoC controller.
-  //TODO: Think about moving this into the NoC Interface
-  val nocWriteForwarder = Module(new NocWriteForwarder(conf.threads, conf.threadBits, 32, 32))
+  // Ordered TX path: write/signal intent -> preparation -> forwarder -> generic NoC interface.
+  val txIntent = Wire(new NocTxIntent(conf.threadBits))
+  txIntent.threadId      := datapath.io.nocWrite.bits.threadId
+  txIntent.isSignal      := false.B
+  txIntent.addr          := datapath.io.nocWrite.bits.addr
+  txIntent.data          := datapath.io.nocWrite.bits.data
+  txIntent.targetDir     := 0.U
+  txIntent.rallypointId  := 0.U
 
-  nocWriteForwarder.io.req.valid := datapath.io.nocWrite.valid
-  nocWriteForwarder.io.req.bits  := datapath.io.nocWrite.bits
-  datapath.io.nocWrite.ready     := nocWriteForwarder.io.req.ready
+  nocTxPrepare.io.intent.valid := datapath.io.nocWrite.valid
+  nocTxPrepare.io.intent.bits  := txIntent
+  datapath.io.nocWrite.ready   := nocTxPrepare.io.intent.ready
 
-  datapath.io.nocBlocked := nocWriteForwarder.io.blockedThreads
+  portalUnit.io.txLookupReq.valid := nocTxPrepare.io.portalLookupReq.valid
+  portalUnit.io.txLookupReq.bits  := nocTxPrepare.io.portalLookupReq.bits
+  nocTxPrepare.io.portalLookupResp := portalUnit.io.txLookupResp
 
-  noc_core_control.io.csr.write.valid := nocWriteForwarder.io.out.valid
-  noc_core_control.io.csr.write.bits  := nocWriteForwarder.io.out.bits
-  nocWriteForwarder.io.out.ready      := noc_core_control.io.csr.write.ready
+  nocTxForwarder.io.req.valid := nocTxPrepare.io.out.valid
+  nocTxForwarder.io.req.bits  := nocTxPrepare.io.out.bits
+  nocTxPrepare.io.out.ready   := nocTxForwarder.io.req.ready
+
+  nocInterface.io.tx.valid := nocTxForwarder.io.out.valid
+  nocInterface.io.tx.bits  := nocTxForwarder.io.out.bits
+  nocTxForwarder.io.out.ready := nocInterface.io.tx.ready
+
+  datapath.io.nocBlocked := nocTxForwarder.io.blockedThreads
+
+  // RX path: generic messages -> protocol dispatch -> Data to PortalUnit.
+  for (i <- 0 until 4) {
+    nocRxDispatch.io.rxMessages(i).valid := nocInterface.io.rx(i).valid
+    nocRxDispatch.io.rxMessages(i).payload.kind := nocInterface.io.rx(i).payload.kind
+    nocRxDispatch.io.rxMessages(i).payload.id := nocInterface.io.rx(i).payload.id
+    nocRxDispatch.io.rxMessages(i).payload.offset := nocInterface.io.rx(i).payload.offset
+    nocRxDispatch.io.rxMessages(i).payload.data := nocInterface.io.rx(i).payload.data
+
+    portalUnit.io.rxMessages(i).valid := nocRxDispatch.io.dataMessages(i).valid
+    portalUnit.io.rxMessages(i).payload.kind := nocRxDispatch.io.dataMessages(i).payload.kind
+    portalUnit.io.rxMessages(i).payload.id := nocRxDispatch.io.dataMessages(i).payload.id
+    portalUnit.io.rxMessages(i).payload.offset := nocRxDispatch.io.dataMessages(i).payload.offset
+    portalUnit.io.rxMessages(i).payload.data := nocRxDispatch.io.dataMessages(i).payload.data
+  }
 
   // external
   io.imem_bus <> (imem match {

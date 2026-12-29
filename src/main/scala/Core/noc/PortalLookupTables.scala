@@ -51,7 +51,7 @@ class PortalReverseLookupIO(
   * extracted after that single lookup. No destination lookup table is needed.
   *
   * This module is intentionally limited to portal storage, translation lookups, and
-  * configuration coordination; NoC transport/pipeline logic stays in NoCCoreControl.
+  * configuration coordination; NoC transport/pipeline logic stays outside it.
   */
 class PortalLookupTables(
                            val numSets:            Int = 128,
